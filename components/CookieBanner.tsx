@@ -61,7 +61,7 @@ export function CookieBanner() {
     <div
       role="region"
       aria-label="Cookie acknowledgment"
-      className="fixed bottom-0 inset-x-0 w-full z-50 border-t border-cyan-500/25 bg-slate-950/95 backdrop-blur-md px-4 py-5 sm:px-6 sm:py-4.5 text-slate-300 shadow-[0_-8px_32px_rgba(0,0,0,0.65)]"
+      className="fixed bottom-0 inset-x-0 w-full z-50 border-t border-cyan-500/25 bg-slate-950/95 backdrop-blur-md px-4 py-5 sm:px-6 sm:py-4.5 text-slate-300 shadow-[0_-8px_32px_rgba(0,0,0,0.65)] print:hidden"
     >
       <div className="mx-auto flex w-full max-w-7xl flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-6 text-sm">
         {/* Strip content */}

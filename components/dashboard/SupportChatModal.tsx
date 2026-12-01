@@ -210,7 +210,7 @@ export default function SupportChatModal({ locale = 'en', currentUserId: initial
           onClick={toggleModal}
           title={isEs ? 'Chat con soporte Prado' : 'Chat with Prado support'}
           aria-label={isEs ? 'Chat con soporte Prado' : 'Chat with Prado support'}
-          className="group fixed bottom-5 right-5 z-40 flex h-13 w-13 md:h-14 md:w-14 items-center justify-center rounded-full bg-white shadow-xl shadow-slate-900/25 ring-2 ring-white transition hover:scale-105 active:scale-95 cursor-pointer"
+          className="group fixed bottom-5 right-5 z-40 flex h-13 w-13 md:h-14 md:w-14 items-center justify-center rounded-full bg-white shadow-xl shadow-slate-900/25 ring-2 ring-white transition hover:scale-105 active:scale-95 cursor-pointer print:hidden"
         >
           <div className="relative flex h-full w-full items-center justify-center">
             <div className="h-full w-full overflow-hidden rounded-full">
@@ -232,7 +232,7 @@ export default function SupportChatModal({ locale = 'en', currentUserId: initial
 
       {isOpen && typeof document !== 'undefined'
         ? createPortal(
-          <div className="fixed inset-0 z-[9999] flex h-dvh flex-col overscroll-none bg-white text-slate-900 md:inset-auto md:bottom-20 md:right-5 md:h-[min(78vh,680px)] md:w-[min(28rem,calc(100vw-2rem))] md:rounded-2xl md:border md:border-slate-200 md:shadow-2xl font-sans">
+          <div className="fixed inset-0 z-[9999] flex h-dvh flex-col overscroll-none bg-white text-slate-900 md:inset-auto md:bottom-20 md:right-5 md:h-[min(78vh,680px)] md:w-[min(28rem,calc(100vw-2rem))] md:rounded-2xl md:border md:border-slate-200 md:shadow-2xl font-sans print:hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 bg-white md:rounded-t-2xl">
               <div className="flex items-center gap-2.5">
                 <button

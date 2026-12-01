@@ -953,7 +953,7 @@ export default function DashboardLayout({
     );
   }
 
-  if (pathname.endsWith("/invoice")) {
+  if (pathname.endsWith("/invoice") || pathname.endsWith("/print")) {
     return <>{children}</>;
   }
 
@@ -1178,7 +1178,7 @@ export default function DashboardLayout({
 
       {/* Slide-in Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 flex w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 animate-slide-in items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl backdrop-blur-md sm:left-auto sm:right-5 sm:w-full sm:translate-x-0">
+        <div className="fixed bottom-5 left-1/2 z-50 flex w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 animate-slide-in items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl backdrop-blur-md sm:left-auto sm:right-5 sm:w-full sm:translate-x-0 print:hidden">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-600 border border-cyan-100">
             <Bell className="h-4.5 w-4.5 animate-swing" />
           </div>
