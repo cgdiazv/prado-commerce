@@ -110,7 +110,13 @@ function serializeOrder(order: {
   trackingNumber?: string | null;
   shippingAddress?: unknown;
   billingAddress?: unknown;
-  items?: Array<{ quantity: number }>;
+  items?: Array<{
+    id?: string;
+    variantId?: string | null;
+    title?: string;
+    price?: { toString(): string } | number | string;
+    quantity: number;
+  }>;
   subtotal: { toString(): string };
   tax: { toString(): string };
   shipping: { toString(): string };
@@ -121,6 +127,17 @@ function serializeOrder(order: {
   const itemsCount = Array.isArray(order.items)
     ? order.items.reduce((sum, item) => sum + item.quantity, 0)
     : 0;
+  const serializedItems = Array.isArray(order.items)
+    ? order.items
+        .filter((item) => typeof item.title === "string")
+        .map((item) => ({
+          id: item.id ?? "",
+          variantId: item.variantId ?? null,
+          title: item.title ?? "",
+          price: item.price !== undefined ? item.price.toString() : "0",
+          quantity: item.quantity,
+        }))
+    : [];
   const shippingNum = Number(order.shipping.toString());
   const isPos = order.paymentProvider === "pos";
   const channel = isPos ? "POS" : "Online Store";
@@ -150,6 +167,7 @@ function serializeOrder(order: {
     fulfillmentStatus,
     channel,
     itemsCount,
+    items: serializedItems,
     deliveryStatus,
     deliveryMethod,
     tags: [] as string[],
@@ -228,6 +246,10 @@ export async function GET(request: Request) {
           createdAt: true,
           items: {
             select: {
+              id: true,
+              variantId: true,
+              title: true,
+              price: true,
               quantity: true,
             },
           },
@@ -278,6 +300,10 @@ export async function GET(request: Request) {
         createdAt: true,
         items: {
           select: {
+            id: true,
+            variantId: true,
+            title: true,
+            price: true,
             quantity: true,
           },
         },
@@ -494,6 +520,10 @@ export async function POST(request: Request) {
           createdAt: true,
           items: {
             select: {
+              id: true,
+              variantId: true,
+              title: true,
+              price: true,
               quantity: true,
             },
           },

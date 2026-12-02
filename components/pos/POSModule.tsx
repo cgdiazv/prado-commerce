@@ -46,6 +46,10 @@ import {
   KeyRound,
   ShieldCheck,
   Calculator,
+  Info,
+  MessageSquare,
+  Delete,
+  Loader2,
 } from "lucide-react";
 import { InventoryItem, Customer, SalesRep, CompanySettings, PosStoreSettings } from "@/types/dashboard";
 import { offlineSync } from "@/lib/offline-sync";
@@ -364,6 +368,96 @@ export default function POSModule({
   const [showVoidModal, setShowVoidModal] = useState(false);
   const [voidReason, setVoidReason] = useState<string>("Cliente desistió de la compra");
   const [voidFeedbackMessage, setVoidFeedbackMessage] = useState<string | null>(null);
+
+  // Selected Cart Line & Touch Numpad (Qty / % Disc / Price)
+  const [selectedCartLineId, setSelectedCartLineId] = useState<string | null>(null);
+  const [showNumpad, setShowNumpad] = useState(false);
+  const [numpadMode, setNumpadMode] = useState<"qty" | "disc" | "price">("qty");
+  const [numpadBuffer, setNumpadBuffer] = useState("");
+
+  // Customer Note State
+  const [customerNote, setCustomerNote] = useState("");
+  const [showNoteModal, setShowNoteModal] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+
+  // Product Info Modal State
+  const [infoProduct, setInfoProduct] = useState<InventoryItem | null>(null);
+
+  // In-POS Refund Modal State (connected to /api/orders & /api/refunds)
+  type PosOrderSummary = {
+    id: string;
+    orderNumber: number;
+    customerEmail: string;
+    customerName: string | null;
+    total: string;
+    currency: string;
+    paymentStatus: string;
+    status: string;
+    createdAt: string;
+    items?: Array<{
+      id: string;
+      variantId: string | null;
+      title: string;
+      price: string;
+      quantity: number;
+    }>;
+  };
+  const [showRefundModal, setShowRefundModal] = useState(false);
+  const [refundOrders, setRefundOrders] = useState<PosOrderSummary[]>([]);
+  const [loadingRefundOrders, setLoadingRefundOrders] = useState(false);
+  const [refundSearchQuery, setRefundSearchQuery] = useState("");
+  const [selectedRefundOrderId, setSelectedRefundOrderId] = useState<string | null>(null);
+  const [refundRestockQtys, setRefundRestockQtys] = useState<Record<string, number>>({});
+  const [refundAmountInput, setRefundAmountInput] = useState("0.00");
+  const [refundIsCustomAmount, setRefundIsCustomAmount] = useState(false);
+  const [refundRestockChecked, setRefundRestockChecked] = useState(true);
+  const [refundCancelOrder, setRefundCancelOrder] = useState(true);
+  const [refundReasonInput, setRefundReasonInput] = useState("");
+  const [isSubmittingRefund, setIsSubmittingRefund] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+
+  // In-POS Quotation / Order Modal State (connected to /api/quotes)
+  type PosQuoteSummary = {
+    id: string;
+    quoteNumber: number;
+    customerId?: string | null;
+    customerEmail: string;
+    customerName: string | null;
+    status: string;
+    total: string;
+    currency: string;
+    notes?: string | null;
+    validUntil: string | null;
+    createdAt: string;
+    items?: Array<{
+      id: string;
+      variantId: string | null;
+      title: string;
+      price: string;
+      quantity: number;
+    }>;
+  };
+  const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [quoteModalTab, setQuoteModalTab] = useState<"save" | "load">("save");
+  const [posQuotes, setPosQuotes] = useState<PosQuoteSummary[]>([]);
+  const [loadingPosQuotes, setLoadingPosQuotes] = useState(false);
+  const [quoteSearchQuery, setQuoteSearchQuery] = useState("");
+  const [quoteValidUntil, setQuoteValidUntil] = useState(() => {
+    const d = new Date(Date.now() + 14 * 86400000);
+    return d.toISOString().split("T")[0];
+  });
+  const [isSavingQuote, setIsSavingQuote] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+
+  const getEffectiveUnitPrice = useCallback((item: CartItem) => {
+    const disc = Math.min(100, Math.max(0, Number(item.discountPercent) || 0));
+    return Math.round(item.price * (1 - disc / 100) * 100) / 100;
+  }, []);
+
+  const activeCartLine = useMemo(() => {
+    if (cart.length === 0) return null;
+    return cart.find((line) => line.id === selectedCartLineId) || cart[0];
+  }, [cart, selectedCartLineId]);
 
   useEffect(() => {
     try {
@@ -686,6 +780,8 @@ export default function POSModule({
       const existing = prev.find((item) => item.productId === product.id);
       if (existing) {
         const nextQty = existing.quantity + 1;
+        setSelectedCartLineId(existing.id);
+        setNumpadBuffer("");
         return prev.map((item) =>
           item.id === existing.id
             ? { ...item, quantity: nextQty }
@@ -694,8 +790,9 @@ export default function POSModule({
       }
 
       const itemTaxable = isProductTaxable(product);
+      const lineId = `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const newItem: CartItem = {
-        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: lineId,
         productId: product.id,
         sku: product.sku,
         description: product.description,
@@ -710,6 +807,8 @@ export default function POSModule({
         maxStock: product.quantity,
       };
 
+      setSelectedCartLineId(lineId);
+      setNumpadBuffer("");
       return [newItem, ...prev];
     });
   }, [allowZeroInventorySales, getProductTaxRate, isEs, isProductTaxable]);
@@ -748,6 +847,289 @@ export default function POSModule({
 
   const handleClearCart = () => {
     setCart([]);
+    setSelectedCartLineId(null);
+    setNumpadBuffer("");
+    setCustomerNote("");
+  };
+
+  const applyNumpadValue = (targetId: string, mode: "qty" | "disc" | "price", raw: string) => {
+    const parsed = Number.parseFloat(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    if (mode === "qty") {
+      const whole = Math.max(1, Math.trunc(parsed));
+      setCart((prev) =>
+        prev.map((item) => (item.id === targetId ? { ...item, quantity: whole } : item))
+      );
+    } else if (mode === "disc") {
+      const clamped = Math.min(100, Math.max(0, Math.round(parsed * 100) / 100));
+      setCart((prev) =>
+        prev.map((item) => (item.id === targetId ? { ...item, discountPercent: clamped } : item))
+      );
+    } else if (mode === "price") {
+      const nextPrice = Math.max(0, Math.round(parsed * 100) / 100);
+      setCart((prev) =>
+        prev.map((item) => (item.id === targetId ? { ...item, price: nextPrice } : item))
+      );
+    }
+  };
+
+  const handleNumpadDigit = (key: string) => {
+    if (!activeCartLine) return;
+    if (key === "." && (numpadMode === "qty" || numpadBuffer.includes("."))) return;
+    const next = numpadBuffer === "0" && key !== "." ? key : `${numpadBuffer}${key}`;
+    setNumpadBuffer(next);
+    applyNumpadValue(activeCartLine.id, numpadMode, next);
+  };
+
+  const handleNumpadBackspace = () => {
+    if (!activeCartLine) return;
+    const next = numpadBuffer.slice(0, -1);
+    setNumpadBuffer(next);
+    if (next === "") {
+      if (numpadMode === "disc") {
+        applyNumpadValue(activeCartLine.id, "disc", "0");
+      } else if (numpadMode === "qty") {
+        applyNumpadValue(activeCartLine.id, "qty", "1");
+      }
+    } else {
+      applyNumpadValue(activeCartLine.id, numpadMode, next);
+    }
+  };
+
+  const handleSwitchNumpadMode = (mode: "qty" | "disc" | "price") => {
+    setNumpadMode(mode);
+    setNumpadBuffer("");
+  };
+
+  // In-POS Refund Modal Handlers
+  const openPosRefundModal = async () => {
+    setShowRefundModal(true);
+    setRefundError(null);
+    setRefundSearchQuery("");
+    setSelectedRefundOrderId(null);
+    setRefundReasonInput("");
+
+    const effectiveStoreId = activeStoreId || storeId || stores[0]?.id;
+    if (!effectiveStoreId) return;
+
+    setLoadingRefundOrders(true);
+    try {
+      const res = await fetch(`/api/orders?storeId=${encodeURIComponent(effectiveStoreId)}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const list = (await res.json()) as PosOrderSummary[];
+        setRefundOrders(Array.isArray(list) ? list : []);
+      }
+    } catch {
+      setRefundError(isEs ? "No se pudieron cargar los pedidos recientes." : "Could not load recent orders.");
+    } finally {
+      setLoadingRefundOrders(false);
+    }
+  };
+
+  const selectOrderForPosRefund = (order: PosOrderSummary) => {
+    setSelectedRefundOrderId(order.id);
+    const qtys: Record<string, number> = {};
+    for (const item of order.items || []) {
+      qtys[item.id] = item.quantity;
+    }
+    setRefundRestockQtys(qtys);
+    setRefundAmountInput(Number(order.total).toFixed(2));
+    setRefundIsCustomAmount(false);
+    setRefundRestockChecked(true);
+    setRefundCancelOrder(true);
+    setRefundError(null);
+  };
+
+  const updatePosRefundItemQty = (order: PosOrderSummary, itemId: string, maxQty: number, nextQty: number) => {
+    const clamped = Math.min(Math.max(0, Math.trunc(nextQty) || 0), maxQty);
+    setRefundRestockQtys((prev) => {
+      const next = { ...prev, [itemId]: clamped };
+      if (!refundIsCustomAmount) {
+        const items = order.items || [];
+        const allFull = items.length > 0 && items.every((i) => (next[i.id] ?? 0) >= i.quantity);
+        if (allFull) {
+          setRefundAmountInput(Number(order.total).toFixed(2));
+        } else {
+          const sum = items.reduce((acc, i) => acc + (next[i.id] ?? 0) * Number(i.price), 0);
+          setRefundAmountInput(Math.min(Number(order.total), sum).toFixed(2));
+        }
+      }
+      const isFull = (order.items || []).length > 0 && (order.items || []).every((i) => (next[i.id] ?? 0) >= i.quantity);
+      setRefundCancelOrder(isFull);
+      return next;
+    });
+  };
+
+  const handleSubmitPosRefund = async () => {
+    const order = refundOrders.find((o) => o.id === selectedRefundOrderId);
+    if (!order) return;
+
+    setIsSubmittingRefund(true);
+    setRefundError(null);
+    try {
+      const maxTotal = Number(order.total);
+      const parsedAmount = Math.min(Math.max(0, Number.parseFloat(refundAmountInput) || 0), maxTotal);
+      const restockItems = refundRestockChecked
+        ? (order.items || [])
+            .map((item) => ({
+              itemId: item.id,
+              variantId: item.variantId,
+              quantity: Math.min(Math.max(0, refundRestockQtys[item.id] ?? 0), item.quantity),
+            }))
+            .filter((entry) => entry.quantity > 0)
+        : [];
+
+      const res = await fetch("/api/refunds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          refundAmount: parsedAmount,
+          reason: refundReasonInput.trim() || undefined,
+          cancelOrder: refundCancelOrder,
+          restockItems,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || (isEs ? "Error al procesar reembolso" : "Failed to process refund"));
+      }
+
+      setShowRefundModal(false);
+      setVoidFeedbackMessage(
+        isEs
+          ? `Reembolso #REF-${payload.refundNumber} (${formatCurrency(parsedAmount)}) registrado correctamente.`
+          : `Refund #REF-${payload.refundNumber} (${formatCurrency(parsedAmount)}) recorded successfully.`
+      );
+      setTimeout(() => setVoidFeedbackMessage(null), 5000);
+      if (onRefreshData) onRefreshData();
+    } catch (err) {
+      setRefundError(err instanceof Error ? err.message : (isEs ? "Error al procesar reembolso" : "Failed to process refund"));
+    } finally {
+      setIsSubmittingRefund(false);
+    }
+  };
+
+  // In-POS Quotation / Order Modal Handlers
+  const openPosQuoteModal = async (initialTab?: "save" | "load") => {
+    const targetTab = initialTab ?? (cart.length > 0 ? "save" : "load");
+    setQuoteModalTab(targetTab);
+    setShowQuoteModal(true);
+    setQuoteError(null);
+    setQuoteSearchQuery("");
+
+    const effectiveStoreId = activeStoreId || storeId || stores[0]?.id;
+    if (!effectiveStoreId) return;
+
+    setLoadingPosQuotes(true);
+    try {
+      const res = await fetch(`/api/quotes?storeId=${encodeURIComponent(effectiveStoreId)}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const list = (await res.json()) as PosQuoteSummary[];
+        setPosQuotes(Array.isArray(list) ? list : []);
+      }
+    } catch {
+      setQuoteError(isEs ? "No se pudieron cargar las cotizaciones." : "Could not load quotes.");
+    } finally {
+      setLoadingPosQuotes(false);
+    }
+  };
+
+  const handleSaveCartAsQuote = async () => {
+    if (cart.length === 0) return;
+    const effectiveStoreId = activeStoreId || storeId || stores[0]?.id;
+    if (!effectiveStoreId) return;
+
+    setIsSavingQuote(true);
+    setQuoteError(null);
+    try {
+      const targetEmail = activeCustomerRecord?.email || WALK_IN_EMAIL;
+      const res = await fetch("/api/quotes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeId: effectiveStoreId,
+          customerEmail: targetEmail,
+          customerName: selectedCustomer.name,
+          currency: stores.find((s) => s.id === effectiveStoreId)?.currency || "USD",
+          tax: cartTotals.isv15,
+          shipping: 0,
+          validUntil: quoteValidUntil || null,
+          notes: customerNote.trim() || null,
+          items: cart.map((item) => ({
+            variantId: item.productId,
+            title: item.description,
+            price: getEffectiveUnitPrice(item),
+            quantity: item.quantity,
+          })),
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || (isEs ? "No se pudo guardar la cotización." : "Could not save quote."));
+      }
+
+      setShowQuoteModal(false);
+      setVoidFeedbackMessage(
+        isEs
+          ? `Cotización #${payload.quoteNumber} guardada con éxito.`
+          : `Quote #${payload.quoteNumber} saved successfully.`
+      );
+      setTimeout(() => setVoidFeedbackMessage(null), 5000);
+    } catch (err) {
+      setQuoteError(err instanceof Error ? err.message : (isEs ? "Error al guardar cotización." : "Failed to save quote."));
+    } finally {
+      setIsSavingQuote(false);
+    }
+  };
+
+  const handleLoadQuoteIntoCart = (quote: PosQuoteSummary) => {
+    const quoteItems = quote.items || [];
+    if (quoteItems.length === 0) return;
+
+    const loadedLines: CartItem[] = quoteItems.map((qi, idx) => {
+      const invMatch = inventory.find((p) => p.id === qi.variantId);
+      const taxable = invMatch ? isProductTaxable(invMatch) : true;
+      return {
+        id: `line-q-${Date.now()}-${idx}`,
+        productId: qi.variantId || invMatch?.id || qi.id,
+        sku: invMatch?.sku || `Q-${quote.quoteNumber}`,
+        description: qi.title,
+        price: Number(qi.price) || 0,
+        selectedTier: "P1",
+        quantity: qi.quantity,
+        taxable,
+        taxCategoryCode: invMatch?.taxCategoryCode ?? null,
+        taxRate: taxable && invMatch ? getProductTaxRate(invMatch) : 0,
+        imageUrl: invMatch?.imageUrl ?? null,
+        maxStock: invMatch?.quantity ?? 999,
+      };
+    });
+
+    setCart(loadedLines);
+    setSelectedCartLineId(loadedLines[0]?.id ?? null);
+    if (quote.customerId || quote.customerName) {
+      setSelectedCustomer({
+        id: quote.customerId || undefined,
+        name: quote.customerName || quote.customerEmail,
+        rtn: "",
+      });
+    }
+    if (quote.notes) {
+      setCustomerNote(quote.notes);
+    }
+    setShowQuoteModal(false);
+    setVoidFeedbackMessage(
+      isEs
+        ? `Cotización #${quote.quoteNumber} cargada en el carrito.`
+        : `Quote #${quote.quoteNumber} loaded into cart.`
+    );
+    setTimeout(() => setVoidFeedbackMessage(null), 4000);
   };
 
   const handleSelectPriceTier = (cartId: string, tier: "P1" | "P2" | "P3") => {
@@ -852,11 +1234,15 @@ export default function POSModule({
   // ----------------------------------------------------
   const cartTotals = useMemo(() => {
     let subtotal = 0;
+    let discountTotal = 0;
     let isv15 = 0;
 
     cart.forEach((item) => {
-      const lineSubtotal = item.price * item.quantity;
+      const rawLine = item.price * item.quantity;
+      const effectivePrice = getEffectiveUnitPrice(item);
+      const lineSubtotal = effectivePrice * item.quantity;
       subtotal += lineSubtotal;
+      discountTotal += Math.max(0, rawLine - lineSubtotal);
       if (item.taxable !== false && item.taxRate > 0) {
         const lineTax = taxSettings?.pricesIncludeTax
           ? lineSubtotal * item.taxRate / (1 + item.taxRate)
@@ -870,13 +1256,14 @@ export default function POSModule({
     const totalItems = cart.reduce((acc, curr) => acc + curr.quantity, 0);
 
     return {
-      subtotal,
+      subtotal: Math.round(subtotal * 100) / 100,
+      discountTotal: Math.round(discountTotal * 100) / 100,
       isv15: taxTotal,
       total,
       totalItems,
       taxIncluded: Boolean(taxSettings?.pricesIncludeTax),
     };
-  }, [cart, taxSettings?.pricesIncludeTax]);
+  }, [cart, getEffectiveUnitPrice, taxSettings?.pricesIncludeTax]);
 
   // ----------------------------------------------------
   // Checkout & Payment Modal State
@@ -1286,18 +1673,22 @@ export default function POSModule({
         isv15: cartTotals.isv15,
         convenienceFee: cardFee > 0 ? cardFee : 0,
         total: finalTotal,
+        notes: customerNote.trim() || undefined,
         status: paymentMethod === "CREDITO" ? "Pendiente" : "Pagada",
-        lines: cart.map((c) => ({
-          productId: c.productId,
-          sku: c.sku,
-          productName: c.description,
-          description: c.description,
-          quantity: c.quantity,
-          rate: c.price,
-          amount: c.price * c.quantity,
-          selectedLot: c.selectedLot,
-          selectedSerial: c.selectedSerial,
-        })),
+        lines: cart.map((c) => {
+          const effectiveRate = getEffectiveUnitPrice(c);
+          return {
+            productId: c.productId,
+            sku: c.sku,
+            productName: c.description,
+            description: c.description,
+            quantity: c.quantity,
+            rate: effectiveRate,
+            amount: Math.round(effectiveRate * c.quantity * 100) / 100,
+            selectedLot: c.selectedLot,
+            selectedSerial: c.selectedSerial,
+          };
+        }),
       };
 
       const saleResult = await offlineSync.recordSale(
@@ -1332,6 +1723,7 @@ export default function POSModule({
         }),
         customerName: selectedCustomer.name,
         customerRtn: selectedCustomer.rtn,
+        customerNote: customerNote.trim() || null,
         register: activeRegister,
         cashier: selectedSalesRep,
         items: [...cart],
@@ -1349,6 +1741,9 @@ export default function POSModule({
 
       setCompletedSale(completed);
       setCart([]);
+      setSelectedCartLineId(null);
+      setNumpadBuffer("");
+      setCustomerNote("");
       setShowCheckoutModal(false);
       if (onRefreshData) {
         await onRefreshData();
@@ -1893,70 +2288,116 @@ export default function POSModule({
                   const isUnavailable = isOutOfStock && !allowZeroInventorySales;
 
                   return (
-                    <button
+                    <div
                       key={product.id}
-                      type="button"
-                      disabled={isUnavailable}
-                      onClick={() => handleAddToCart(product)}
-                      className={`group relative flex flex-col justify-between text-left p-2.5 sm:p-3 rounded-md border transition duration-150 cursor-pointer ${
+                      role="button"
+                      tabIndex={isUnavailable ? -1 : 0}
+                      aria-disabled={isUnavailable}
+                      onClick={() => {
+                        if (!isUnavailable) handleAddToCart(product);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!isUnavailable && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          handleAddToCart(product);
+                        }
+                      }}
+                      className={`group relative flex flex-col justify-between text-left rounded-md border overflow-hidden transition duration-150 ${
                         isUnavailable
                           ? "bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed"
                           : cartLine
-                          ? "bg-cyan-50/60 border-cyan-500 shadow-xs"
-                          : "bg-white border-slate-200/90 hover:border-cyan-500 hover:shadow-md active:scale-98"
+                          ? "bg-cyan-50/60 border-cyan-500 shadow-xs cursor-pointer"
+                          : "bg-white border-slate-200/90 hover:border-cyan-500 hover:shadow-md active:scale-98 cursor-pointer"
                       }`}
                     >
                       {/* Active Quantity Badge in Cart */}
                       {cartLine && (
-                        <div className="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 rounded-full bg-cyan-600 text-white text-xs font-bold flex items-center justify-center shadow-md border-2 border-white z-10 animate-in zoom-in-75">
+                        <div className="absolute top-1.5 right-1.5 min-w-6 h-6 px-1.5 rounded-full bg-cyan-600 text-white text-xs font-bold flex items-center justify-center shadow-md border-2 border-white z-20 animate-in zoom-in-75">
                           {cartLine.quantity}
                         </div>
                       )}
 
-                      {/* Header: SKU & Stock */}
-                      <div>
-                        <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="font-mono text-[10px] font-bold text-slate-400 group-hover:text-cyan-600 truncate">
-                            {product.sku}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {!isProductTaxable(product) && (
-                              <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200" title={isEs ? "Exento de impuesto" : "Tax exempt"}>
-                                {isEs ? "Exento" : "No Tax"}
-                              </span>
-                            )}
-                            <span
-                              className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                                isOutOfStock
-                                  ? "bg-rose-100 text-rose-700"
-                                  : product.quantity <= 5
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-slate-100 text-slate-600"
-                              }`}
-                            >
-                              {isOutOfStock ? (isEs ? "Agotado" : "Out") : `${product.quantity}`}
-                            </span>
-                          </div>
-                        </div>
+                      {/* Product Thumbnail Header with Info (i) Icon & Price Badge */}
+                      <div className="relative h-20 w-full bg-slate-50 border-b border-slate-100 flex items-center justify-center overflow-hidden">
+                        {product.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={product.imageUrl}
+                            alt={product.description}
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                        ) : (
+                          <Package className="w-7 h-7 text-slate-300" />
+                        )}
 
-                        {/* Title & Description */}
-                        <p className="font-semibold text-xs text-slate-800 line-clamp-2 leading-tight group-hover:text-cyan-600">
-                          {product.description}
-                        </p>
-                      </div>
+                        {/* Quick Info Button (i) */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInfoProduct(product);
+                          }}
+                          title={isEs ? "Ver información del producto" : "View product info"}
+                          aria-label={isEs ? "Ver información del producto" : "View product info"}
+                          className="absolute top-1.5 left-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded bg-slate-900/75 text-white hover:bg-slate-900 transition cursor-pointer"
+                        >
+                          <Info className="w-3 h-3" />
+                        </button>
 
-                      {/* Price Section */}
-                      <div className="mt-2.5 pt-1.5 border-t border-slate-100 flex items-baseline justify-between">
-                        <span className="font-mono font-bold text-sm text-cyan-600">
-                          {formatCurrency(product.price)}
-                        </span>
-                        {product.category && (
-                          <span className="text-[10px] text-slate-400 truncate max-w-[80px]">
-                            {product.category}
+                        {/* Price Tag Pill */}
+                        {!cartLine && (
+                          <span className="absolute top-1.5 right-1.5 z-10 rounded bg-slate-900/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white shadow-xs">
+                            {formatCurrency(product.price)}
                           </span>
                         )}
                       </div>
-                    </button>
+
+                      <div className="p-2.5 flex-1 flex flex-col justify-between">
+                        {/* Header: SKU & Stock */}
+                        <div>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <span className="font-mono text-[10px] font-bold text-slate-400 group-hover:text-cyan-600 truncate">
+                              {product.sku}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {!isProductTaxable(product) && (
+                                <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200" title={isEs ? "Exento de impuesto" : "Tax exempt"}>
+                                  {isEs ? "Exento" : "No Tax"}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                                  isOutOfStock
+                                    ? "bg-rose-100 text-rose-700"
+                                    : product.quantity <= 5
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {isOutOfStock ? (isEs ? "Agotado" : "Out") : `${product.quantity}`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Title & Description */}
+                          <p className="font-semibold text-xs text-slate-800 line-clamp-2 leading-tight group-hover:text-cyan-600">
+                            {product.description}
+                          </p>
+                        </div>
+
+                        {/* Price Section */}
+                        <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-baseline justify-between">
+                          <span className="font-mono font-bold text-xs text-cyan-700">
+                            {formatCurrency(product.price)}
+                          </span>
+                          {product.category && (
+                            <span className="text-[10px] text-slate-400 truncate max-w-[80px]">
+                              {product.category}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -2026,6 +2467,31 @@ export default function POSModule({
                 </span>
               </button>
             </div>
+
+            {/* Active Customer Note Banner */}
+            {customerNote.trim() ? (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNoteDraft(customerNote);
+                    setShowNoteModal(true);
+                  }}
+                  className="flex items-center gap-1.5 min-w-0 text-left flex-1 cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span className="truncate font-medium">{customerNote}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomerNote("")}
+                  className="text-amber-600 hover:text-amber-900 shrink-0 cursor-pointer"
+                  aria-label={isEs ? "Quitar nota" : "Remove note"}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Ticket Items List */}
@@ -2042,23 +2508,39 @@ export default function POSModule({
               </div>
             ) : (
               cart.map((item) => {
-                const lineTotal = item.price * item.quantity;
+                const effectiveUnit = getEffectiveUnitPrice(item);
+                const lineTotal = effectiveUnit * item.quantity;
                 const currentTier = item.selectedTier || "P1";
+                const isSelectedLine = activeCartLine?.id === item.id;
+                const hasDiscount = Boolean(item.discountPercent && item.discountPercent > 0);
 
                 return (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-md bg-white border border-slate-200/90 shadow-2xs space-y-2"
+                    onClick={() => {
+                      setSelectedCartLineId(item.id);
+                      setNumpadBuffer("");
+                    }}
+                    className={`p-2.5 rounded-md border shadow-2xs space-y-2 transition cursor-pointer ${
+                      isSelectedLine
+                        ? "bg-cyan-50/40 border-cyan-500 ring-1 ring-cyan-500/20"
+                        : "bg-white border-slate-200/90 hover:border-slate-300"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 mb-0.5">
+                        <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
                           <span className="font-mono text-[10px] font-bold text-slate-400">
                             {item.sku}
                           </span>
                           {!isProductTaxable(item) && (
                             <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200">
                               {isEs ? "Exento" : "No Tax"}
+                            </span>
+                          )}
+                          {hasDiscount && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              -{item.discountPercent}%
                             </span>
                           )}
                         </div>
@@ -2068,7 +2550,10 @@ export default function POSModule({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleRemoveItem(item.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveItem(item.id);
+                        }}
                         className="text-slate-300 hover:text-rose-500 transition p-1 cursor-pointer shrink-0"
                         title={isEs ? "Quitar artículo" : "Remove item"}
                       >
@@ -2207,6 +2692,12 @@ export default function POSModule({
                 </span>
                 <span className="font-mono font-medium">{formatCurrency(cartTotals.subtotal)}</span>
               </div>
+              {cartTotals.discountTotal > 0 ? (
+                <div className="flex justify-between text-emerald-700 font-medium">
+                  <span>{isEs ? "Descuento:" : "Discount:"}</span>
+                  <span className="font-mono">-{formatCurrency(cartTotals.discountTotal)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between">
                 <span>
                   {cartTotals.taxIncluded
@@ -2221,11 +2712,194 @@ export default function POSModule({
               </div>
             </div>
 
-            {/* Void feedback toast/notice */}
+            {/* Void / POS feedback toast/notice */}
             {voidFeedbackMessage && (
               <div className="rounded-md bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-900 flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span className="font-medium">{voidFeedbackMessage}</span>
+              </div>
+            )}
+
+            {/* POS Utility Bar: Note, Refund, Quote/Order, Keypad */}
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setNoteDraft(customerNote);
+                  setShowNoteModal(true);
+                }}
+                className={`py-1.5 px-1.5 rounded-md border text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
+                  customerNote.trim()
+                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                }`}
+                title={isEs ? "Agregar nota del cliente" : "Add customer note"}
+              >
+                <MessageSquare className="w-3 h-3 shrink-0" />
+                <span className="truncate">{isEs ? "Nota" : "Note"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void openPosRefundModal()}
+                className="py-1.5 px-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                title={isEs ? "Procesar reembolso de un pedido" : "Refund an order"}
+              >
+                <RotateCcw className="w-3 h-3 shrink-0 text-slate-600" />
+                <span className="truncate">{isEs ? "Reembolso" : "Refund"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void openPosQuoteModal()}
+                className="py-1.5 px-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                title={isEs ? "Guardar o cargar cotización" : "Save or load quotation"}
+              >
+                <FileText className="w-3 h-3 shrink-0 text-slate-600" />
+                <span className="truncate">{isEs ? "Cotización" : "Quote"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowNumpad((prev) => !prev)}
+                className={`py-1.5 px-1.5 rounded-md border text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
+                  showNumpad
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                }`}
+                title={isEs ? "Teclado táctil (Cant. / % Desc. / Precio)" : "Touch keypad (Qty / % Disc / Price)"}
+              >
+                <Calculator className="w-3 h-3 shrink-0" />
+                <span className="truncate">{isEs ? "Teclado" : "Keypad"}</span>
+              </button>
+            </div>
+
+            {/* Inline Touch Numpad (Qty / % Disc / Price) */}
+            {showNumpad && (
+              <div className="rounded-lg border border-slate-200 bg-white p-2 shadow-xs space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] text-slate-500 px-1">
+                  <span className="truncate font-semibold text-slate-700">
+                    {activeCartLine
+                      ? activeCartLine.description
+                      : isEs
+                        ? "Agrega un artículo para editar"
+                        : "Add an item to edit"}
+                  </span>
+                  {activeCartLine && (
+                    <span className="font-mono text-cyan-700 font-bold shrink-0 ml-2">
+                      {numpadMode === "qty"
+                        ? `${isEs ? "Cant" : "Qty"}: ${activeCartLine.quantity}`
+                        : numpadMode === "disc"
+                          ? `${isEs ? "Desc" : "Disc"}: ${activeCartLine.discountPercent || 0}%`
+                          : `${isEs ? "Precio" : "Price"}: ${formatCurrency(activeCartLine.price)}`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-4 gap-1">
+                  {["1", "2", "3"].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={!activeCartLine}
+                      onClick={() => handleNumpadDigit(d)}
+                      className="h-9 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-40 text-xs font-bold text-slate-900 cursor-pointer"
+                    >
+                      {d}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchNumpadMode("qty")}
+                    className={`h-9 rounded border text-[11px] font-bold cursor-pointer transition ${
+                      numpadMode === "qty"
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {isEs ? "Cant." : "Qty"}
+                  </button>
+
+                  {["4", "5", "6"].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={!activeCartLine}
+                      onClick={() => handleNumpadDigit(d)}
+                      className="h-9 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-40 text-xs font-bold text-slate-900 cursor-pointer"
+                    >
+                      {d}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchNumpadMode("disc")}
+                    className={`h-9 rounded border text-[11px] font-bold cursor-pointer transition ${
+                      numpadMode === "disc"
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {isEs ? "% Desc" : "% Disc"}
+                  </button>
+
+                  {["7", "8", "9"].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      disabled={!activeCartLine}
+                      onClick={() => handleNumpadDigit(d)}
+                      className="h-9 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-40 text-xs font-bold text-slate-900 cursor-pointer"
+                    >
+                      {d}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchNumpadMode("price")}
+                    className={`h-9 rounded border text-[11px] font-bold cursor-pointer transition ${
+                      numpadMode === "price"
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {isEs ? "Precio" : "Price"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeCartLine}
+                    onClick={() => setNumpadBuffer("")}
+                    className="h-9 rounded border border-slate-200 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-[11px] font-bold text-slate-600 cursor-pointer"
+                  >
+                    C
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeCartLine}
+                    onClick={() => handleNumpadDigit("0")}
+                    className="h-9 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-40 text-xs font-bold text-slate-900 cursor-pointer"
+                  >
+                    0
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeCartLine || numpadMode === "qty"}
+                    onClick={() => handleNumpadDigit(".")}
+                    className="h-9 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 active:scale-95 disabled:opacity-40 text-xs font-bold text-slate-900 cursor-pointer"
+                  >
+                    .
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeCartLine}
+                    onClick={handleNumpadBackspace}
+                    className="h-9 rounded border border-slate-200 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 flex items-center justify-center cursor-pointer"
+                    title={isEs ? "Borrar" : "Backspace"}
+                  >
+                    <Delete className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2679,11 +3353,20 @@ export default function POSModule({
                     <div key={item.id} className="flex justify-between items-start text-[10px]">
                       <div className="flex-1 pr-1 truncate">
                         {item.quantity}x {item.description}
+                        {item.discountPercent ? ` (-${item.discountPercent}%)` : ""}
                       </div>
-                      <div className="font-bold shrink-0">{formatCurrency(item.price * item.quantity)}</div>
+                      <div className="font-bold shrink-0">
+                        {formatCurrency(getEffectiveUnitPrice(item) * item.quantity)}
+                      </div>
                     </div>
                   ))}
                 </div>
+
+                {completedSale.customerNote && (
+                  <div className="pt-1.5 border-t border-dashed border-slate-300 text-[10px] text-slate-600">
+                    <span className="font-bold">{isEs ? "Nota:" : "Note:"}</span> {completedSale.customerNote}
+                  </div>
+                )}
 
                 {/* Totals */}
                 <div className="pt-2 border-t border-dashed border-slate-300 space-y-0.5 text-[10px]">
@@ -3850,6 +4533,633 @@ export default function POSModule({
                   <span>{isEs ? "Verificar" : "Verify PIN"}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 8. PRODUCT INFO MODAL ================= */}
+      {infoProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInfoProduct(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-[#0c1624] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 min-w-0">
+                <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+                <h3 className="font-bold text-sm truncate">{infoProduct.description}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInfoProduct(null)}
+                className="p-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {infoProduct.imageUrl && (
+                <div className="h-40 w-full rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={infoProduct.imageUrl} alt={infoProduct.description} className="h-full w-full object-contain" />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block">SKU</span>
+                  <span className="font-mono font-bold text-slate-900">{infoProduct.sku}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                    {isEs ? "Stock Disponible" : "Available Stock"}
+                  </span>
+                  <span className={`font-bold ${infoProduct.quantity <= 0 ? "text-rose-600" : "text-emerald-700"}`}>
+                    {infoProduct.quantity} {isEs ? "unidades" : "units"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                    {isEs ? "Categoría" : "Category"}
+                  </span>
+                  <span className="font-semibold text-slate-800">{infoProduct.category || "General"}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block">
+                    {isEs ? "Impuestos" : "Tax Status"}
+                  </span>
+                  <span className="font-semibold text-slate-800">
+                    {isProductTaxable(infoProduct) ? (isEs ? "Gravado" : "Taxable") : (isEs ? "Exento" : "Tax Exempt")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
+                  <span className="text-[10px] text-slate-500 block">P1</span>
+                  <span className="font-mono font-bold text-sm text-cyan-700">{formatCurrency(infoProduct.price)}</span>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
+                  <span className="text-[10px] text-slate-500 block">P2</span>
+                  <span className="font-mono font-bold text-sm text-slate-700">
+                    {infoProduct.price2 && infoProduct.price2 > 0 ? formatCurrency(infoProduct.price2) : "—"}
+                  </span>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
+                  <span className="text-[10px] text-slate-500 block">P3</span>
+                  <span className="font-mono font-bold text-sm text-slate-700">
+                    {infoProduct.price3 && infoProduct.price3 > 0 ? formatCurrency(infoProduct.price3) : "—"}
+                  </span>
+                </div>
+              </div>
+
+              {infoProduct.lookupCodes && infoProduct.lookupCodes.length > 0 && (
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 block mb-1">
+                    {isEs ? "Códigos de Barra" : "Barcodes"}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {infoProduct.lookupCodes.map((code) => (
+                      <span key={code} className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                        {code}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setInfoProduct(null)}
+                  className="px-3.5 py-2 rounded-md border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  {isEs ? "Cerrar" : "Close"}
+                </button>
+                <button
+                  type="button"
+                  disabled={infoProduct.quantity <= 0 && !allowZeroInventorySales}
+                  onClick={() => {
+                    handleAddToCart(infoProduct);
+                    setInfoProduct(null);
+                  }}
+                  className="px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-bold cursor-pointer"
+                >
+                  {isEs ? "Agregar al Carrito" : "Add to Cart"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 9. CUSTOMER NOTE MODAL ================= */}
+      {showNoteModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowNoteModal(false)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-[#0c1624] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-cyan-400" />
+                <h3 className="font-bold text-sm">
+                  {isEs ? "Nota del Cliente / Pedido" : "Customer / Order Note"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNoteModal(false)}
+                className="p-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <textarea
+                rows={4}
+                autoFocus
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder={
+                  isEs
+                    ? "Escribe instrucciones de entrega, referencia o notas que aparecerán en el recibo..."
+                    : "Enter delivery instructions, reference number, or notes to print on the receipt..."
+                }
+                className="w-full rounded-lg border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-cyan-500"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerNote("");
+                    setNoteDraft("");
+                    setShowNoteModal(false);
+                  }}
+                  className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  {isEs ? "Borrar nota" : "Clear note"}
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNoteModal(false)}
+                    className="px-3.5 py-2 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    {isEs ? "Cancelar" : "Cancel"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomerNote(noteDraft.trim());
+                      setShowNoteModal(false);
+                    }}
+                    className="px-4 py-2 rounded-md bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {isEs ? "Guardar Nota" : "Save Note"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 10. IN-POS REFUND MODAL ================= */}
+      {showRefundModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isSubmittingRefund) setShowRefundModal(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-[#0c1624] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-cyan-400" />
+                <h3 className="font-bold text-sm">
+                  {isEs ? "Reembolso y Retorno al Inventario (POS)" : "POS Order Refund & Restock"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingRefund}
+                onClick={() => setShowRefundModal(false)}
+                className="p-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 flex-1 overflow-y-auto space-y-4">
+              {refundError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium">
+                  {refundError}
+                </div>
+              )}
+
+              {!selectedRefundOrderId ? (
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={refundSearchQuery}
+                      onChange={(e) => setRefundSearchQuery(e.target.value)}
+                      placeholder={
+                        isEs
+                          ? "Buscar pedido por # de orden o nombre/correo del cliente..."
+                          : "Search order by # or customer name/email..."
+                      }
+                      className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-cyan-500"
+                    />
+                  </div>
+
+                  {loadingRefundOrders ? (
+                    <div className="py-10 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{isEs ? "Cargando pedidos..." : "Loading orders..."}</span>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 max-h-80 overflow-y-auto">
+                      {refundOrders
+                        .filter((o) => {
+                          const q = refundSearchQuery.trim().toLowerCase();
+                          if (!q) return true;
+                          return [
+                            String(o.orderNumber),
+                            `#${o.orderNumber}`,
+                            o.customerName || "",
+                            o.customerEmail || "",
+                          ].some((v) => v.toLowerCase().includes(q));
+                        })
+                        .slice(0, 40)
+                        .map((order) => (
+                          <button
+                            key={order.id}
+                            type="button"
+                            onClick={() => selectOrderForPosRefund(order)}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 transition cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-xs text-slate-900">#{order.orderNumber}</span>
+                                <span className="text-[11px] text-slate-500">
+                                  {new Date(order.createdAt).toLocaleDateString(isEs ? "es-ES" : "en-US")}
+                                </span>
+                                {order.paymentStatus === "REFUNDED" && (
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                    {isEs ? "Reembolsado" : "Refunded"}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 truncate">
+                                {order.customerName || order.customerEmail} • {(order.items || []).reduce((s, i) => s + i.quantity, 0)} {isEs ? "art." : "items"}
+                              </p>
+                            </div>
+                            <span className="font-mono font-bold text-xs text-slate-900 shrink-0">
+                              {formatCurrency(Number(order.total))}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              ) : (() => {
+                const order = refundOrders.find((o) => o.id === selectedRefundOrderId);
+                if (!order) return null;
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRefundOrderId(null)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 hover:underline cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        {isEs ? "Elegir otro pedido" : "Choose another order"}
+                      </button>
+                      <span className="text-xs font-bold text-slate-900">
+                        {isEs ? "Pedido" : "Order"} #{order.orderNumber} • {formatCurrency(Number(order.total))}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/50">
+                      {(order.items || []).map((item) => {
+                        const qty = refundRestockQtys[item.id] ?? 0;
+                        return (
+                          <div key={item.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-slate-900 truncate">{item.title}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {formatCurrency(Number(item.price))} × {item.quantity}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={qty <= 0}
+                                onClick={() => updatePosRefundItemQty(order, item.id, item.quantity, qty - 1)}
+                                className="w-7 h-7 rounded border border-slate-200 bg-white font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                              >
+                                −
+                              </button>
+                              <span className="w-7 text-center font-mono font-bold text-slate-900">{qty}</span>
+                              <button
+                                type="button"
+                                disabled={qty >= item.quantity}
+                                onClick={() => updatePosRefundItemQty(order, item.id, item.quantity, qty + 1)}
+                                className="w-7 h-7 rounded border border-slate-200 bg-white font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                              >
+                                +
+                              </button>
+                              <span className="text-[11px] text-slate-400 w-8">/ {item.quantity}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                          {isEs ? "Monto a reembolsar" : "Amount to refund"}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max={Number(order.total)}
+                          step="0.01"
+                          value={refundAmountInput}
+                          onChange={(e) => {
+                            setRefundIsCustomAmount(true);
+                            setRefundAmountInput(e.target.value);
+                          }}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold text-slate-900 outline-none focus:border-cyan-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                          {isEs ? "Motivo (opcional)" : "Reason (optional)"}
+                        </label>
+                        <input
+                          type="text"
+                          value={refundReasonInput}
+                          onChange={(e) => setRefundReasonInput(e.target.value)}
+                          placeholder={isEs ? "Devolución en mostrador..." : "Counter return..."}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-cyan-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={refundRestockChecked}
+                          onChange={(e) => setRefundRestockChecked(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                        />
+                        <span className="font-medium text-slate-800">
+                          {isEs ? "Reingresar cantidades seleccionadas al stock" : "Restock selected quantities to inventory"}
+                        </span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={refundCancelOrder}
+                          onChange={(e) => setRefundCancelOrder(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-cyan-600"
+                        />
+                        <span className="font-medium text-slate-800">
+                          {isEs ? "Marcar estado del pedido como Cancelado" : "Mark order status as Cancelled"}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isSubmittingRefund}
+                onClick={() => setShowRefundModal(false)}
+                className="px-4 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                {isEs ? "Cerrar" : "Close"}
+              </button>
+              {selectedRefundOrderId && (
+                <button
+                  type="button"
+                  disabled={isSubmittingRefund}
+                  onClick={() => void handleSubmitPosRefund()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-md bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                >
+                  {isSubmittingRefund ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                  <span>{isEs ? "Confirmar Reembolso" : "Confirm Refund"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 11. IN-POS QUOTATION / ORDER MODAL ================= */}
+      {showQuoteModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!isSavingQuote) setShowQuoteModal(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 bg-[#0c1624] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-cyan-400" />
+                <h3 className="font-bold text-sm">
+                  {isEs ? "Cotizaciones (POS)" : "Quotations / Orders (POS)"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingQuote}
+                onClick={() => setShowQuoteModal(false)}
+                className="p-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="border-b border-slate-200 px-4 pt-2 flex gap-2 bg-slate-50 shrink-0">
+              <button
+                type="button"
+                onClick={() => setQuoteModalTab("save")}
+                className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  quoteModalTab === "save"
+                    ? "border-slate-900 text-slate-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {isEs ? "Guardar Carrito como Cotización" : "Save Cart as Quote"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuoteModalTab("load")}
+                className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+                  quoteModalTab === "load"
+                    ? "border-slate-900 text-slate-900"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {isEs ? "Cargar Cotización al Carrito" : "Load Quote into Cart"}
+              </button>
+            </div>
+
+            <div className="p-4 flex-1 overflow-y-auto space-y-4">
+              {quoteError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium">
+                  {quoteError}
+                </div>
+              )}
+
+              {quoteModalTab === "save" ? (
+                cart.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500">
+                    {isEs
+                      ? "Agrega productos al carrito primero para guardar una cotización."
+                      : "Add products to the cart first to save a quotation."}
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{isEs ? "Cliente:" : "Customer:"}</span>
+                        <span className="font-bold text-slate-900">{selectedCustomer.name}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{isEs ? "Artículos:" : "Items:"}</span>
+                        <span className="font-semibold text-slate-900">{cartTotals.totalItems}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-slate-200">
+                        <span className="font-bold text-slate-700">Total:</span>
+                        <span className="font-mono font-bold text-cyan-700">{formatCurrency(cartTotals.total)}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-slate-600 mb-1">
+                        {isEs ? "Válida hasta" : "Valid until"}
+                      </label>
+                      <input
+                        type="date"
+                        value={quoteValidUntil}
+                        onChange={(e) => setQuoteValidUntil(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={quoteSearchQuery}
+                      onChange={(e) => setQuoteSearchQuery(e.target.value)}
+                      placeholder={
+                        isEs
+                          ? "Buscar cotización por # o cliente..."
+                          : "Search quote by # or customer..."
+                      }
+                      className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs outline-none focus:border-cyan-500"
+                    />
+                  </div>
+
+                  {loadingPosQuotes ? (
+                    <div className="py-10 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{isEs ? "Cargando cotizaciones..." : "Loading quotes..."}</span>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 max-h-72 overflow-y-auto">
+                      {posQuotes
+                        .filter((q) => q.status !== "CONVERTED" && q.status !== "REJECTED")
+                        .filter((q) => {
+                          const s = quoteSearchQuery.trim().toLowerCase();
+                          if (!s) return true;
+                          return [
+                            String(q.quoteNumber),
+                            `#${q.quoteNumber}`,
+                            q.customerName || "",
+                            q.customerEmail || "",
+                          ].some((v) => v.toLowerCase().includes(s));
+                        })
+                        .map((quote) => (
+                          <div
+                            key={quote.id}
+                            className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs text-slate-900">
+                                #{quote.quoteNumber} • {quote.customerName || quote.customerEmail}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {(quote.items || []).reduce((s, i) => s + i.quantity, 0)}{" "}
+                                {isEs ? "artículos" : "items"} • {formatCurrency(Number(quote.total))}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleLoadQuoteIntoCart(quote)}
+                              className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                            >
+                              {isEs ? "Cargar" : "Load"}
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isSavingQuote}
+                onClick={() => setShowQuoteModal(false)}
+                className="px-4 py-2 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                {isEs ? "Cerrar" : "Close"}
+              </button>
+              {quoteModalTab === "save" && cart.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isSavingQuote}
+                  onClick={() => void handleSaveCartAsQuote()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-md bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                >
+                  {isSavingQuote ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                  <span>{isEs ? "Guardar Cotización" : "Save Quote"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

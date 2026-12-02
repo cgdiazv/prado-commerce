@@ -38,6 +38,7 @@ export async function GET(request: Request) {
       id: true,
       storeId: true,
       quoteNumber: true,
+      customerId: true,
       customerEmail: true,
       customer: { select: { firstName: true, lastName: true } },
       status: true,
@@ -46,8 +47,18 @@ export async function GET(request: Request) {
       shipping: true,
       total: true,
       currency: true,
+      notes: true,
       validUntil: true,
       createdAt: true,
+      items: {
+        select: {
+          id: true,
+          variantId: true,
+          title: true,
+          price: true,
+          quantity: true,
+        },
+      },
     },
   });
 
@@ -62,6 +73,13 @@ export async function GET(request: Request) {
       total: quote.total.toString(),
       validUntil: quote.validUntil?.toISOString() ?? null,
       createdAt: quote.createdAt.toISOString(),
+      items: quote.items.map((item) => ({
+        id: item.id,
+        variantId: item.variantId,
+        title: item.title,
+        price: item.price.toString(),
+        quantity: item.quantity,
+      })),
     })),
   );
 }
@@ -85,11 +103,25 @@ export async function POST(request: Request) {
     });
     if (!store) return NextResponse.json({ error: "Store not found" }, { status: 404 });
 
-    const customer = await prisma.customer.findFirst({
+    let customer = await prisma.customer.findFirst({
       where: { storeId, email: customerEmail },
       select: { id: true },
     });
-    if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    if (!customer) {
+      customer = await prisma.customer.create({
+        data: {
+          storeId,
+          email: customerEmail,
+          firstName:
+            typeof body?.customerName === "string" && body.customerName.trim()
+              ? body.customerName.trim()
+              : customerEmail === "walkin@pos.local"
+                ? "Walk-in Customer"
+                : null,
+        },
+        select: { id: true },
+      });
+    }
 
     const rawItems: unknown[] = Array.isArray(body?.items) ? body.items : [];
     const items: Array<{
