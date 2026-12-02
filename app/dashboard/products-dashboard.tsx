@@ -57,7 +57,7 @@ type ProductsDashboardProps = {
   setupError?: string | null;
 };
 
-type SortKey = "name" | "featured" | "sku" | "inventory" | "price" | "category" | "updated";
+type SortKey = "name" | "slug" | "store" | "featured" | "sku" | "inventory" | "price" | "category" | "updated";
 type SortDirection = "asc" | "desc";
 
 function SortIndicator({ active, direction }: { active: boolean; direction: SortDirection }) {
@@ -326,6 +326,20 @@ export function ProductsDashboard({
         case "name":
           comparison = left.title.localeCompare(right.title);
           break;
+        case "slug":
+          comparison = (left.slug ?? "").localeCompare(right.slug ?? "");
+          break;
+        case "store": {
+          const fallbackStoreName = stores[0]?.name ?? "";
+          const leftStoreName = left.storeId
+            ? stores.find((s) => s.id === left.storeId)?.name ?? ""
+            : fallbackStoreName;
+          const rightStoreName = right.storeId
+            ? stores.find((s) => s.id === right.storeId)?.name ?? ""
+            : fallbackStoreName;
+          comparison = leftStoreName.localeCompare(rightStoreName);
+          break;
+        }
         case "featured":
           comparison = Number(left.featured) - Number(right.featured);
           break;
@@ -351,7 +365,7 @@ export function ProductsDashboard({
     });
 
     return rows;
-  }, [filteredProducts, sortDirection, sortKey]);
+  }, [filteredProducts, sortDirection, sortKey, stores]);
 
   const activeStore = useMemo(() => {
     return stores.find((s) => s.id === activeStoreId) ?? stores[0];
@@ -1082,27 +1096,34 @@ export function ProductsDashboard({
                       </th>
                       <th className="px-4 py-3 text-left font-semibold text-slate-600">{isEs ? "Imagen" : "Thumbnail"}</th>
                       <th className="px-4 py-3 text-left font-semibold text-slate-600">
-                        <button type="button" onClick={() => handleSort("name")} className="flex items-center gap-1 transition hover:text-slate-950">
-                          {isEs ? "Nombre" : "Name"}
-                          <SortIndicator active={sortKey === "name"} direction={sortDirection} />
-                        </button>
-                      </th>
-                      <th className="px-4 py-3 text-left font-semibold text-slate-600">Slug</th>
-                      <th className="px-4 py-3 text-left font-semibold text-slate-600">{isEs ? "Tienda" : "Store"}</th>
-                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
-                        <button type="button" onClick={() => handleSort("featured")} className="flex items-center gap-1 transition hover:text-slate-950">
-                          {isEs ? "Destacado" : "Featured"}
-                          <SortIndicator active={sortKey === "featured"} direction={sortDirection} />
-                        </button>
-                      </th>
-                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
                         <button type="button" onClick={() => handleSort("sku")} className="flex items-center gap-1 transition hover:text-slate-950">
                           SKU
                           <SortIndicator active={sortKey === "sku"} direction={sortDirection} />
                         </button>
                       </th>
                       <th className="px-4 py-3 text-left font-semibold text-slate-600">
-                        {isEs ? "Código de barra" : "Barcode"}
+                        <button type="button" onClick={() => handleSort("name")} className="flex items-center gap-1 transition hover:text-slate-950">
+                          {isEs ? "Nombre" : "Name"}
+                          <SortIndicator active={sortKey === "name"} direction={sortDirection} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
+                        <button type="button" onClick={() => handleSort("slug")} className="flex items-center gap-1 transition hover:text-slate-950">
+                          Slug
+                          <SortIndicator active={sortKey === "slug"} direction={sortDirection} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
+                        <button type="button" onClick={() => handleSort("store")} className="flex items-center gap-1 transition hover:text-slate-950">
+                          {isEs ? "Tienda" : "Store"}
+                          <SortIndicator active={sortKey === "store"} direction={sortDirection} />
+                        </button>
+                      </th>
+                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
+                        <button type="button" onClick={() => handleSort("featured")} className="flex items-center gap-1 transition hover:text-slate-950">
+                          {isEs ? "Destacado" : "Featured"}
+                          <SortIndicator active={sortKey === "featured"} direction={sortDirection} />
+                        </button>
                       </th>
                       <th className="px-4 py-3 text-left font-semibold text-slate-600">
                         <button type="button" onClick={() => handleSort("inventory")} className="flex items-center gap-1 transition hover:text-slate-950">
@@ -1120,12 +1141,6 @@ export function ProductsDashboard({
                         <button type="button" onClick={() => handleSort("category")} className="flex items-center gap-1 transition hover:text-slate-950">
                           {isEs ? "Categoría" : "Category"}
                           <SortIndicator active={sortKey === "category"} direction={sortDirection} />
-                        </button>
-                      </th>
-                      <th className="px-4 py-3 text-left font-semibold text-slate-600">
-                        <button type="button" onClick={() => handleSort("updated")} className="flex items-center gap-1 transition hover:text-slate-950">
-                          {isEs ? "Actualizado" : "Updated"}
-                          <SortIndicator active={sortKey === "updated"} direction={sortDirection} />
                         </button>
                       </th>
                     </tr>
@@ -1158,7 +1173,6 @@ export function ProductsDashboard({
                       const thumbnailUrl = product.images[0];
                       const inventoryTotal = product.variants.reduce((acc, variant) => acc + variant.inventory, 0);
                       const displaySku = activeVariant?.sku ?? "—";
-                      const displayBarcode = activeVariant?.barcode;
                       
                       const firstPrice = firstVariant ? currencyFormatter.format(Number(firstVariant.price)) : "—";
                       const categoryLabel = product.categoryName ?? (product.categoryId ? (isEs ? "Asignada" : "Assigned") : (isEs ? "Sin categoría" : "Uncategorized"));
@@ -1197,6 +1211,9 @@ export function ProductsDashboard({
                             )}
                           </td>
                           <td className="px-4 py-3 align-top text-xs text-slate-700">
+                            <span className="font-medium text-slate-900">{displaySku}</span>
+                          </td>
+                          <td className="px-4 py-3 align-top text-xs text-slate-700">
                             <p className="font-medium text-slate-900">{product.title}</p>
                           </td>
                           <td className="px-4 py-3 align-top text-xs text-slate-500">
@@ -1228,25 +1245,9 @@ export function ProductsDashboard({
                               <Star className={`h-4 w-4 ${product.featured ? "fill-current" : ""}`} />
                             </button>
                           </td>
-                          <td className="px-4 py-3 align-top text-xs text-slate-700">
-                            <span className="font-medium text-slate-900">{displaySku}</span>
-                          </td>
-                          <td className="px-4 py-3 align-top text-xs text-slate-700">
-                            {displayBarcode ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-600">
-                                <ScanBarcode className="h-3 w-3 shrink-0 text-slate-400" />
-                                <span className="truncate max-w-[130px]">{displayBarcode}</span>
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
                           <td className="px-4 py-3 align-top text-xs text-slate-700">{inventoryTotal}</td>
                           <td className="px-4 py-3 align-top text-xs text-slate-700">{firstPrice}</td>
                           <td className="px-4 py-3 align-top text-xs text-slate-700">{categoryLabel}</td>
-                          <td className="px-4 py-3 align-top text-xs text-slate-700">
-                            {new Date(product.updatedAt).toLocaleDateString(isEs ? "es-ES" : "en-US")}
-                          </td>
                         </tr>
                       );
                     })}
