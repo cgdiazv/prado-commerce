@@ -23,7 +23,7 @@ function getEffectiveConnectionString(url: string): string {
 
 const connectionString = getEffectiveConnectionString(rawConnectionString);
 
-const defaultPoolMax = process.env.NODE_ENV === "production" ? 1 : 5;
+const defaultPoolMax = process.env.NODE_ENV === "production" ? 3 : 5;
 const poolMax = process.env.DATABASE_POOL_MAX
   ? Number.parseInt(process.env.DATABASE_POOL_MAX, 10)
   : defaultPoolMax;
@@ -39,8 +39,8 @@ const adapter =
     {
       connectionString,
       max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : defaultPoolMax,
-      idleTimeoutMillis: process.env.NODE_ENV === "production" ? 2_000 : 10_000,
-      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: process.env.NODE_ENV === "production" ? 5_000 : 10_000,
+      connectionTimeoutMillis: 10_000,
     },
     {
       onPoolError: (err) => {

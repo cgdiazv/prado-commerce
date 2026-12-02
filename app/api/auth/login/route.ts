@@ -8,7 +8,7 @@ import type { PosCashier } from "@/types/dashboard";
 
 const SESSION_COOKIE = "prado_session";
 const PLAN_COOKIE = "prado_plan";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 function isUnknownPlanSelectFieldError(error: unknown): boolean {
   return (

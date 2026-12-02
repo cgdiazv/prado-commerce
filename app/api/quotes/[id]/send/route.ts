@@ -18,13 +18,15 @@ export async function POST(
         ? { id, storeId: cashier.storeId }
         : { id, store: { ownerUserId: user!.id } },
       include: {
-        customer: { select: { firstName: true, lastName: true } },
+        customer: { select: { firstName: true, lastName: true, phone: true } },
         store: {
           select: {
             name: true,
             senderName: true,
             senderEmail: true,
             replyToEmail: true,
+            shippingOrigin: true,
+            invoiceFooterText: true,
           },
         },
         items: true,
@@ -40,6 +42,7 @@ export async function POST(
       customerName: [quote.customer?.firstName, quote.customer?.lastName]
         .filter(Boolean)
         .join(" "),
+      customerPhone: quote.customer?.phone ?? null,
       store: quote.store,
       quoteNumber: quote.quoteNumber,
       currency: quote.currency,
@@ -47,6 +50,7 @@ export async function POST(
       tax: Number(quote.tax),
       shipping: Number(quote.shipping),
       total: Number(quote.total),
+      createdAt: quote.createdAt,
       validUntil: quote.validUntil,
       notes: quote.notes,
       items: quote.items.map((item) => ({

@@ -87,11 +87,14 @@ function displayName(firstName?: string | null) {
 type QuoteEmailInput = {
   to: string;
   customerName?: string | null;
+  customerPhone?: string | null;
   store: {
     name: string;
     senderName?: string | null;
     senderEmail?: string | null;
     replyToEmail?: string | null;
+    shippingOrigin?: unknown;
+    invoiceFooterText?: string | null;
   };
   quoteNumber: number;
   currency: string;
@@ -99,10 +102,199 @@ type QuoteEmailInput = {
   tax: number;
   shipping: number;
   total: number;
+  createdAt?: Date | string | null;
   validUntil?: Date | null;
   notes?: string | null;
   items: Array<{ title: string; quantity: number; price: number }>;
 };
+
+function buildQuotePdfAttachment(input: QuoteEmailInput): { filename: string; content: Buffer } {
+  const quoteLabel = `Quote-${input.quoteNumber}`;
+  const toLatin1 = (text: string) =>
+    text
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\x20-\x7E]/g, " ")
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)");
+
+  let originAddress = "";
+  let originPhone = "";
+  if (input.store.shippingOrigin && typeof input.store.shippingOrigin === "object") {
+    const origin = input.store.shippingOrigin as Record<string, unknown>;
+    if (typeof origin.address === "string") originAddress = origin.address;
+    if (typeof origin.phone === "string") originPhone = origin.phone;
+  }
+
+  const cmds: string[] = [];
+  const drawText = (x: number, y: number, size: number, bold: boolean, text: string) => {
+    cmds.push(`BT /${bold ? "F2" : "F1"} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${toLatin1(text)}) Tj ET`);
+  };
+  const drawLine = (x1: number, y1: number, x2: number, y2: number, width = 0.75) => {
+    cmds.push(`${width} w ${x1} ${y1} m ${x2} ${y2} l S`);
+  };
+
+  const issuedDate = input.createdAt ? new Date(input.createdAt) : new Date();
+  const currency = (input.currency || "USD").toUpperCase();
+
+  // Header
+  drawText(50, 740, 18, true, input.store.name.toUpperCase().slice(0, 34));
+  let leftHeaderY = 722;
+  if (originAddress) {
+    drawText(50, leftHeaderY, 9, false, originAddress.replace(/\r?\n/g, ", ").slice(0, 62));
+    leftHeaderY -= 12;
+  }
+  if (input.store.senderEmail) {
+    drawText(50, leftHeaderY, 9, false, `Email: ${input.store.senderEmail}`);
+    leftHeaderY -= 12;
+  }
+  if (originPhone) {
+    drawText(50, leftHeaderY, 9, false, `Tel: ${originPhone}`);
+  }
+
+  drawText(450, 740, 18, true, "QUOTE");
+  drawText(450, 722, 11, true, `#${input.quoteNumber}`);
+  drawText(450, 708, 9, false, `Date: ${issuedDate.toLocaleDateString("en-US")}`);
+  if (input.validUntil) {
+    drawText(
+      450,
+      695,
+      9,
+      false,
+      `Valid until: ${input.validUntil.toLocaleDateString("en-US", { timeZone: "UTC" })}`,
+    );
+  }
+
+  drawLine(50, 682, 562, 682, 1.5);
+
+  // Prepared For
+  drawText(50, 662, 9, true, "PREPARED FOR:");
+  const customerDisplayName = input.customerName?.trim() || "Customer";
+  drawText(50, 648, 10, true, customerDisplayName.slice(0, 64));
+  drawText(50, 635, 9, false, input.to);
+  if (input.customerPhone?.trim()) {
+    drawText(50, 622, 9, false, `Tel: ${input.customerPhone.trim()}`);
+  }
+
+  drawLine(50, 606, 562, 606, 0.75);
+
+  // Items Table
+  let y = 586;
+  drawText(50, y, 9, true, "#");
+  drawText(74, y, 9, true, "ITEM DESCRIPTION");
+  drawText(360, y, 9, true, "QTY");
+  drawText(415, y, 9, true, "UNIT PRICE");
+  drawText(495, y, 9, true, "AMOUNT");
+  drawLine(50, y - 8, 562, y - 8, 1);
+
+  y -= 24;
+  const maxRows = 16;
+  const visibleItems = (input.items || []).slice(0, maxRows);
+  visibleItems.forEach((item, index) => {
+    const unitPrice = Number(item.price);
+    const lineTotal = unitPrice * item.quantity;
+    drawText(50, y, 9.5, false, String(index + 1));
+    drawText(74, y, 9.5, false, item.title.slice(0, 48));
+    drawText(365, y, 9.5, false, String(item.quantity));
+    drawText(415, y, 9.5, false, `${currency} ${unitPrice.toFixed(2)}`);
+    drawText(495, y, 9.5, true, `${currency} ${lineTotal.toFixed(2)}`);
+    drawLine(50, y - 7, 562, y - 7, 0.3);
+    y -= 20;
+  });
+
+  if (input.items.length > maxRows) {
+    drawText(74, y, 8.5, false, `+ ${input.items.length - maxRows} additional item(s)`);
+    y -= 18;
+  }
+
+  // Totals
+  let totalsY = Math.max(Math.min(y - 12, 230), 178);
+  drawLine(375, totalsY + 14, 562, totalsY + 14, 0.5);
+  drawText(390, totalsY, 10, false, "Subtotal:");
+  drawText(485, totalsY, 10, false, `${currency} ${Number(input.subtotal).toFixed(2)}`);
+  totalsY -= 16;
+  drawText(390, totalsY, 10, false, "Shipping:");
+  drawText(485, totalsY, 10, false, `${currency} ${Number(input.shipping).toFixed(2)}`);
+  totalsY -= 16;
+  drawText(390, totalsY, 10, false, "Tax:");
+  drawText(485, totalsY, 10, false, `${currency} ${Number(input.tax).toFixed(2)}`);
+  totalsY -= 8;
+  drawLine(390, totalsY, 562, totalsY, 1.2);
+  totalsY -= 16;
+  drawText(390, totalsY, 11, true, "TOTAL:");
+  drawText(485, totalsY, 11, true, `${currency} ${Number(input.total).toFixed(2)}`);
+
+  // Notes (left column next to totals if present)
+  if (input.notes?.trim()) {
+    const rawLines = input.notes.trim().split(/\r?\n/);
+    const wrappedLines: string[] = [];
+    for (const rawLine of rawLines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      for (let start = 0; start < trimmed.length; start += 54) {
+        wrappedLines.push(trimmed.slice(start, start + 54));
+        if (wrappedLines.length >= 4) break;
+      }
+      if (wrappedLines.length >= 4) break;
+    }
+    if (wrappedLines.length > 0) {
+      let noteY = Math.max(Math.min(y - 12, 230), 178);
+      drawText(50, noteY, 9, true, "NOTES:");
+      noteY -= 14;
+      for (const line of wrappedLines) {
+        drawText(50, noteY, 8.5, false, line);
+        noteY -= 12;
+      }
+    }
+  }
+
+  // Footer
+  drawLine(50, 98, 562, 98, 0.75);
+  const footerNote = input.store.invoiceFooterText
+    ? input.store.invoiceFooterText.replace(/\r?\n/g, " - ").slice(0, 95)
+    : `Thank you for considering ${input.store.name}.`;
+  drawText(50, 82, 9.5, true, footerNote);
+  drawText(
+    50,
+    68,
+    8.5,
+    false,
+    "This quote is not a sale until it is converted and accepted.",
+  );
+
+  cmds.push("0.58 0.64 0.72 rg");
+  drawText(50, 52, 7.5, false, "Powered by Prado Commerce");
+  cmds.push("0 0 0 rg");
+
+  const stream = cmds.join("\n");
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n",
+    `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+  return {
+    filename: `${quoteLabel}.pdf`,
+    content: Buffer.from(pdf, "latin1"),
+  };
+}
 
 export async function sendQuoteEmail(input: QuoteEmailInput) {
   if (!resend) {
@@ -133,11 +325,14 @@ export async function sendQuoteEmail(input: QuoteEmailInput) {
     ? `<div style="margin:20px 0 0;padding:14px;background:#f8fafc;border-radius:10px;white-space:pre-wrap;">${escapeHtml(input.notes.trim())}</div>`
     : "";
 
+  const pdfAttachment = buildQuotePdfAttachment(input);
+
   const result = await resend.emails.send({
     from: getFromHeader(input.store),
     to: input.to,
     ...(getReplyTo(input.store) ? { replyTo: getReplyTo(input.store) } : {}),
     subject: `Quote #${input.quoteNumber} from ${input.store.name}`,
+    attachments: [pdfAttachment],
     html: `
       <div style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
         <table role="presentation" style="max-width:680px;width:100%;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
@@ -145,7 +340,7 @@ export async function sendQuoteEmail(input: QuoteEmailInput) {
             <p style="margin:0 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#64748b;">${escapeHtml(input.store.name)}</p>
             <h1 style="margin:0 0 8px;font-size:24px;">Quote #${input.quoteNumber}</h1>
             <p style="margin:0 0 4px;color:#334155;">Hello ${customerName},</p>
-            <p style="margin:0 0 16px;color:#334155;">Please review the quote below. Reply to this email if you have questions or would like to proceed.</p>
+            <p style="margin:0 0 16px;color:#334155;">Please review the quote below (a PDF copy is also attached). Reply to this email if you have questions or would like to proceed.</p>
             ${validity}
             <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
               <thead><tr style="background:#f8fafc;color:#64748b;font-size:11px;text-transform:uppercase;">

@@ -5,12 +5,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ExternalLink, Loader2, Plus, Printer, Search, Trash2, UserPlus, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
-import { CURRENCIES } from "../../../stores/store-form-controls";
 
 type StoreOption = { id: string; name: string; currency: string };
 type CustomerOption = { id: string; email: string; firstName: string | null; lastName: string | null; phone: string | null };
-type ProductOption = { variantId: string; title: string; sku: string | null; barcode: string | null; price: number };
-type Item = { title: string; price: string; quantity: string; variantId: string | null; query: string; isSearchOpen: boolean };
+type ProductOption = {
+  variantId: string;
+  title: string;
+  sku: string | null;
+  barcode: string | null;
+  price: number;
+  price2: number | null;
+  price3: number | null;
+};
+type PriceTier = "P1" | "P2" | "P3" | "CUSTOM";
+type Item = {
+  title: string;
+  price: string;
+  priceTier?: PriceTier;
+  quantity: string;
+  variantId: string | null;
+  query: string;
+  isSearchOpen: boolean;
+};
 type QuoteStatus = "DRAFT" | "SENT" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "CONVERTED";
 
 export type InitialQuote = {
@@ -34,7 +50,30 @@ export type InitialQuote = {
   }>;
 };
 
-const newItem: Item = { title: "", price: "0.00", quantity: "1", variantId: null, query: "", isSearchOpen: false };
+const newItem: Item = { title: "", price: "0.00", priceTier: "P1", quantity: "1", variantId: null, query: "", isSearchOpen: false };
+
+function parseOptionalPrice(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function resolvePriceTier(item: Item, product: ProductOption | undefined): PriceTier {
+  if (!product) return "CUSTOM";
+  const hasP2 = typeof product.price2 === "number";
+  const hasP3 = typeof product.price3 === "number";
+  if (item.priceTier === "P1") return "P1";
+  if (item.priceTier === "P2" && hasP2) return "P2";
+  if (item.priceTier === "P3" && hasP3) return "P3";
+
+  const current = Number.parseFloat(item.price);
+  if (Number.isFinite(current)) {
+    if (Math.abs(current - product.price) < 0.005) return "P1";
+    if (hasP2 && Math.abs(current - product.price2!) < 0.005) return "P2";
+    if (hasP3 && Math.abs(current - product.price3!) < 0.005) return "P3";
+  }
+  return "CUSTOM";
+}
 
 function formatCustomerLabel(entry: CustomerOption, isEs: boolean) {
   const name = [entry.firstName, entry.lastName].filter(Boolean).join(" ");
@@ -70,8 +109,9 @@ export function QuoteForm({
     : null;
 
   const [storeId, setStoreId] = useState(initialQuote?.storeId ?? initialStore?.id ?? "");
-  const [currency, setCurrency] = useState(initialQuote?.currency ?? initialStore?.currency ?? "USD");
-  const [status, setStatus] = useState<QuoteStatus>(initialQuote?.status ?? "DRAFT");
+  const activeStore = stores.find((store) => store.id === storeId) ?? initialStore;
+  const currency = initialQuote?.currency ?? activeStore?.currency ?? "USD";
+  const status: QuoteStatus = initialQuote?.status ?? "DRAFT";
   const [customer, setCustomer] = useState<CustomerOption | null>(initialCustomer);
   const [customerQuery, setCustomerQuery] = useState(
     initialCustomer ? formatCustomerLabel(initialCustomer, isEs) : "",
@@ -98,6 +138,7 @@ export function QuoteForm({
   const [sendEmailNow, setSendEmailNow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isSessionExpired, setIsSessionExpired] = useState(false);
   const [isNewCustomerModalOpen, setIsNewCustomerModalOpen] = useState(false);
   const [newCustomerFirstName, setNewCustomerFirstName] = useState("");
   const [newCustomerLastName, setNewCustomerLastName] = useState("");
@@ -131,7 +172,15 @@ export function QuoteForm({
         const customerResults = (await customersResponse.json()) as CustomerOption[];
         const productResults = (await productsResponse.json()) as Array<{
           title: string;
-          variants: Array<{ id: string; title: string; sku: string | null; barcode: string | null; price: string | number }>;
+          variants: Array<{
+            id: string;
+            title: string;
+            sku: string | null;
+            barcode: string | null;
+            price: string | number;
+            compareAtPrice?: string | number | null;
+            price3?: string | number | null;
+          }>;
         }>;
         setCustomers(customerResults);
         setProducts(productResults.flatMap((product) => product.variants.map((variant) => ({
@@ -140,6 +189,8 @@ export function QuoteForm({
           sku: variant.sku,
           barcode: variant.barcode,
           price: Number(variant.price),
+          price2: parseOptionalPrice(variant.compareAtPrice),
+          price3: parseOptionalPrice(variant.price3),
         }))));
       })
       .catch((loadError) => {
@@ -175,9 +226,20 @@ export function QuoteForm({
       title: product.title,
       query: product.title,
       price: product.price.toFixed(2),
+      priceTier: "P1",
       variantId: product.variantId,
       isSearchOpen: false,
     });
+  }
+
+  function selectItemPriceTier(index: number, tier: PriceTier, product: ProductOption) {
+    if (tier === "P1") {
+      updateItem(index, { price: product.price.toFixed(2), priceTier: "P1" });
+    } else if (tier === "P2" && typeof product.price2 === "number") {
+      updateItem(index, { price: product.price2.toFixed(2), priceTier: "P2" });
+    } else if (tier === "P3" && typeof product.price3 === "number") {
+      updateItem(index, { price: product.price3.toFixed(2), priceTier: "P3" });
+    }
   }
 
   function customerLabel(entry: CustomerOption) {
@@ -276,6 +338,7 @@ export function QuoteForm({
     event.preventDefault();
     if (isReadOnly) return;
     setError(null);
+    setIsSessionExpired(false);
     if (!customer) {
       setError(isEs ? "Selecciona un cliente." : "Select a customer.");
       return;
@@ -305,6 +368,14 @@ export function QuoteForm({
         },
       );
       const result = (await response.json()) as { id?: string; error?: string };
+      if (response.status === 401) {
+        setIsSessionExpired(true);
+        throw new Error(
+          isEs
+            ? "Tu sesión expiró. Inicia sesión nuevamente en una nueva pestaña y vuelve a guardar esta cotización sin perder tus datos."
+            : "Your session has expired. Sign in again in a new tab, then click save again without losing your quote.",
+        );
+      }
       const savedQuoteId = isEditing ? initialQuote!.id : result.id;
       if (!response.ok || !savedQuoteId) {
         throw new Error(
@@ -316,6 +387,14 @@ export function QuoteForm({
         const sendResponse = await fetch(`/api/quotes/${encodeURIComponent(savedQuoteId)}/send`, {
           method: "POST",
         });
+        if (sendResponse.status === 401) {
+          setIsSessionExpired(true);
+          throw new Error(
+            isEs
+              ? "La cotización se guardó, pero tu sesión expiró al enviar el correo. Inicia sesión nuevamente para enviarla."
+              : "Quote was saved, but your session expired while sending the email. Sign in again to send it.",
+          );
+        }
         if (!sendResponse.ok) {
           const sendResult = (await sendResponse.json().catch(() => ({}))) as { error?: string };
           throw new Error(
@@ -412,19 +491,36 @@ export function QuoteForm({
         </div>
       ) : null}
 
-      {setupError || error ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{setupError || error}</div> : null}
+      {setupError || error ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{setupError || error}</span>
+          {isSessionExpired ? (
+            <a
+              href="/login"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800"
+            >
+              {isEs ? "Iniciar sesión (nueva pestaña)" : "Sign in (new tab)"}
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
       <form onSubmit={submit} className="space-y-6">
-        <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+        <div
+          className={`grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${
+            isEditing ? "sm:grid-cols-2" : "sm:grid-cols-3"
+          }`}
+        >
           <label className="flex flex-col gap-2">
             <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
             <select
               value={storeId}
               disabled={isEditing || isReadOnly}
               onChange={(event) => {
-                const selected = stores.find((store) => store.id === event.target.value);
                 setStoreId(event.target.value);
-                setCurrency(selected?.currency ?? "USD");
                 setCustomer(null);
                 setCustomerQuery("");
                 setItems([{ ...newItem }]);
@@ -570,12 +666,6 @@ export function QuoteForm({
           </div>
 
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-slate-700">{isEs ? "Moneda" : "Currency"}</span>
-            <select value={currency} disabled={isReadOnly} onChange={(event) => setCurrency(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500">
-              {CURRENCIES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-2">
             <span className="text-sm font-medium text-slate-700">{isEs ? "Válida hasta" : "Valid until"}</span>
             <input type="date" value={validUntil} disabled={isReadOnly} onChange={(event) => setValidUntil(event.target.value)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500" />
           </label>
@@ -610,6 +700,10 @@ export function QuoteForm({
               const matches = products.filter((product) =>
                 [product.title, product.sku, product.barcode].filter(Boolean).some((value) => value?.toLowerCase().includes(query)),
               ).slice(0, 10);
+              const selectedProduct = item.variantId
+                ? products.find((product) => product.variantId === item.variantId)
+                : undefined;
+              const selectedTier = resolvePriceTier(item, selectedProduct);
               return (
                 <div key={index} className="grid grid-cols-12 gap-3">
                   <div
@@ -625,7 +719,7 @@ export function QuoteForm({
                       <input
                         value={item.query}
                         disabled={isReadOnly}
-                        onChange={(event) => updateItem(index, { query: event.target.value, title: "", variantId: null, price: "0.00", isSearchOpen: true })}
+                        onChange={(event) => updateItem(index, { query: event.target.value, title: "", variantId: null, price: "0.00", priceTier: "P1", isSearchOpen: true })}
                         onFocus={() => {
                           if (!isReadOnly) updateItem(index, { isSearchOpen: true });
                         }}
@@ -667,7 +761,19 @@ export function QuoteForm({
                               <span className="block truncate text-sm font-medium text-slate-900">{product.title}</span>
                               <span className="block truncate text-xs text-slate-500">{[product.sku, product.barcode].filter(Boolean).join(" · ") || (isEs ? "Sin código" : "No code")}</span>
                             </span>
-                            <span className="shrink-0 text-right text-sm font-semibold text-slate-900">{currency} {product.price.toFixed(2)}</span>
+                            <span className="shrink-0 text-right">
+                              <span className="block text-sm font-semibold text-slate-900">P1: {currency} {Number(product.price).toFixed(2)}</span>
+                              {typeof product.price2 === "number" || typeof product.price3 === "number" ? (
+                                <span className="block text-[11px] text-slate-500">
+                                  {[
+                                    typeof product.price2 === "number" ? `P2: ${product.price2.toFixed(2)}` : null,
+                                    typeof product.price3 === "number" ? `P3: ${product.price3.toFixed(2)}` : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              ) : null}
+                            </span>
                           </button>
                         )) : (
                           <p className="px-4 py-3 text-sm text-slate-500">{isEs ? "No se encontraron productos." : "No products found."}</p>
@@ -675,7 +781,55 @@ export function QuoteForm({
                       </div>
                     ) : null}
                   </div>
-                  <input type="number" min="0" step="0.01" value={item.price} disabled={isReadOnly} onChange={(event) => updateItem(index, { price: event.target.value })} className="col-span-12 rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500 sm:col-span-3" placeholder={isEs ? "Precio" : "Price"} />
+                  {selectedProduct ? (
+                    <select
+                      aria-label={isEs ? "Seleccionar precio" : "Select price"}
+                      value={selectedTier}
+                      disabled={isReadOnly}
+                      onChange={(event) =>
+                        selectItemPriceTier(index, event.target.value as PriceTier, selectedProduct)
+                      }
+                      className="col-span-12 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500 sm:col-span-3"
+                    >
+                      <option value="P1">
+                        P1 · {currency} {Number(selectedProduct.price).toFixed(2)}
+                      </option>
+                      <option value="P2" disabled={typeof selectedProduct.price2 !== "number"}>
+                        {typeof selectedProduct.price2 === "number"
+                          ? `P2 · ${currency} ${selectedProduct.price2.toFixed(2)}`
+                          : isEs
+                            ? "P2 · No configurado"
+                            : "P2 · Not set"}
+                      </option>
+                      <option value="P3" disabled={typeof selectedProduct.price3 !== "number"}>
+                        {typeof selectedProduct.price3 === "number"
+                          ? `P3 · ${currency} ${selectedProduct.price3.toFixed(2)}`
+                          : isEs
+                            ? "P3 · No configurado"
+                            : "P3 · Not set"}
+                      </option>
+                      {selectedTier === "CUSTOM" ? (
+                        <option value="CUSTOM">
+                          {isEs ? "Actual" : "Current"} · {currency} {Number(item.price || 0).toFixed(2)}
+                        </option>
+                      ) : null}
+                    </select>
+                  ) : (
+                    <select
+                      aria-label={isEs ? "Precio" : "Price"}
+                      value=""
+                      disabled
+                      className="col-span-12 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-500 sm:col-span-3"
+                    >
+                      <option value="">
+                        {item.title
+                          ? `${currency} ${Number(item.price || 0).toFixed(2)}`
+                          : isEs
+                            ? "Selecciona producto..."
+                            : "Select product..."}
+                      </option>
+                    </select>
+                  )}
                   <input type="number" min="1" step="1" value={item.quantity} disabled={isReadOnly} onChange={(event) => updateItem(index, { quantity: event.target.value })} className="col-span-9 rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500 sm:col-span-2" placeholder={isEs ? "Cant." : "Qty"} />
                   <button type="button" disabled={isReadOnly || items.length === 1} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="col-span-3 inline-flex items-center justify-center rounded-xl border border-rose-200 text-rose-700 disabled:opacity-50 sm:col-span-1" aria-label={isEs ? "Eliminar artículo" : "Remove item"}><Trash2 className="h-4 w-4" /></button>
                 </div>

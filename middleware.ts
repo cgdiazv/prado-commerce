@@ -4,6 +4,7 @@ import { isReservedStoreSlug } from "@/lib/store-slug";
 
 const SESSION_COOKIE = "prado_session";
 const PLAN_COOKIE = "prado_plan";
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const protectedPaths = ["/dashboard", "/products"];
 
 type RateBucket = {
@@ -91,6 +92,42 @@ function isPlatformHostname(hostname: string) {
     hostname.endsWith(".pradocommerce.com") ||
     hostname.endsWith(".vercel.app")
   );
+}
+
+function attachSlidingSessionCookies(
+  request: NextRequest,
+  response: NextResponse,
+  pathname: string,
+) {
+  const sessionCookieValue = request.cookies.get(SESSION_COOKIE)?.value;
+  if (!sessionCookieValue || !pathname.startsWith("/dashboard")) {
+    return response;
+  }
+
+  response.cookies.set({
+    name: SESSION_COOKIE,
+    value: sessionCookieValue,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+  });
+
+  const planCookieValue = request.cookies.get(PLAN_COOKIE)?.value;
+  if (planCookieValue) {
+    response.cookies.set({
+      name: PLAN_COOKIE,
+      value: planCookieValue,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+  }
+
+  return response;
 }
 
 export function middleware(request: NextRequest) {
@@ -197,10 +234,10 @@ export function middleware(request: NextRequest) {
     if (pathname === "/") {
       const url = request.nextUrl.clone();
       url.pathname = "/dashboard";
-      return NextResponse.rewrite(url);
+      return attachSlidingSessionCookies(request, NextResponse.rewrite(url), "/dashboard");
     }
 
-    return NextResponse.next();
+    return attachSlidingSessionCookies(request, NextResponse.next(), pathname);
   }
 
   // api.pradocommerce.com -> core edge APIs only
@@ -230,7 +267,7 @@ export function middleware(request: NextRequest) {
   }
 
   // Default: pradocommerce.com (marketing/landing)
-  const response = NextResponse.next();
+  const response = attachSlidingSessionCookies(request, NextResponse.next(), pathname);
 
   if (shouldRateLimit(pathname)) {
     const plan = request.cookies.get(PLAN_COOKIE)?.value;

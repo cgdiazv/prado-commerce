@@ -90,7 +90,7 @@ export function buildSessionCookieValue(email: string, sessionVersion: number) {
   return `${email.toLowerCase()}${SESSION_SEPARATOR}${sessionVersion}`;
 }
 
-async function findSessionUser(email: string, sessionVersion: number): Promise<SessionUser | null> {
+async function querySessionUser(email: string, sessionVersion: number): Promise<SessionUser | null> {
   try {
     const user = await prisma.merchantUser.findUnique({
       where: { email },
@@ -142,6 +142,20 @@ async function findSessionUser(email: string, sessionVersion: number): Promise<S
       plan: "STARTER",
       sessionVersion: 0,
     };
+  }
+}
+
+async function findSessionUser(email: string, sessionVersion: number): Promise<SessionUser | null> {
+  try {
+    return await querySessionUser(email, sessionVersion);
+  } catch (error) {
+    if (!isDatabaseConnectionError(error)) {
+      throw error;
+    }
+
+    // Retry once on transient connection/pool hiccups so valid sessions don't falsely return 401.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return await querySessionUser(email, sessionVersion);
   }
 }
 

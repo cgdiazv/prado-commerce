@@ -71,7 +71,7 @@ export function QuoteDocument({ quote, autoPrint }: { quote: Quote; autoPrint: b
         </div>
       </div>
 
-      <div id="quote-paper" className="mx-auto min-h-[1056px] w-full max-w-[816px] rounded-lg border border-slate-200 bg-white p-8 text-slate-900 shadow-xl sm:p-12 print:m-0 print:min-h-0 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
+      <div id="quote-paper" className="mx-auto flex min-h-[1056px] w-full max-w-[816px] flex-col rounded-lg border border-slate-200 bg-white p-8 text-slate-900 shadow-xl sm:p-12 print:m-0 print:min-h-[265mm] print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
         <header className="flex items-start justify-between gap-8 border-b-2 border-slate-900 pb-8">
           <div>
             {quote.store.logoUrl ? (
@@ -135,17 +135,19 @@ export function QuoteDocument({ quote, autoPrint }: { quote: Quote; autoPrint: b
 
         {quote.notes ? <div className="mt-10 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700"><h3 className="mb-2 font-bold uppercase tracking-wider text-slate-500">{isEs ? "Notas" : "Notes"}</h3><p className="whitespace-pre-line">{quote.notes}</p></div> : null}
 
-        <footer className="mt-14 border-t border-slate-200 pt-6 text-center text-xs text-slate-500">
-          <p className="font-medium text-slate-700">{isEs ? `Gracias por considerar ${quote.store.name}.` : `Thank you for considering ${quote.store.name}.`}</p>
-          <p className="mt-2">{isEs ? "Esta cotización no constituye una venta hasta ser convertida y aceptada." : "This quote is not a sale until it is converted and accepted."}</p>
-        </footer>
+        <div className="mt-auto pt-12">
+          <footer className="border-t border-slate-200 pt-6 text-center text-xs text-slate-500">
+            <p className="font-medium text-slate-700">{isEs ? `Gracias por considerar ${quote.store.name}.` : `Thank you for considering ${quote.store.name}.`}</p>
+            <p className="mt-2">{isEs ? "Esta cotización no constituye una venta hasta ser convertida y aceptada." : "This quote is not a sale until it is converted and accepted."}</p>
+          </footer>
+        </div>
       </div>
 
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           @page { size: letter portrait; margin: 0 !important; }
           html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
-          #quote-paper { width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 15mm 18mm !important; box-sizing: border-box !important; }
+          #quote-paper { width: 100% !important; max-width: none !important; min-height: 277mm !important; margin: 0 !important; padding: 15mm 18mm !important; box-sizing: border-box !important; }
         }
       ` }} />
     </div>
