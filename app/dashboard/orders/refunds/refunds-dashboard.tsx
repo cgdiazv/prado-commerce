@@ -4,11 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  DollarSign,
   ExternalLink,
   Eye,
   Loader2,
-  Package,
   Pencil,
   Plus,
   RotateCcw,
@@ -150,26 +148,6 @@ export function RefundsDashboard({
       ].some((val) => val.toLowerCase().includes(query));
     });
   }, [refunds, activeStoreId, typeFilter, search]);
-
-  const summaryStats = useMemo(() => {
-    let totalAmount = 0;
-    let totalRestockedUnits = 0;
-    let fullCount = 0;
-    let partialCount = 0;
-    for (const r of visibleRefunds) {
-      totalAmount += Number(r.amount) || 0;
-      totalRestockedUnits += r.restockedUnits || 0;
-      if (r.type === "PARTIAL") partialCount += 1;
-      else fullCount += 1;
-    }
-    return {
-      totalCount: visibleRefunds.length,
-      fullCount,
-      partialCount,
-      totalAmount,
-      totalRestockedUnits,
-    };
-  }, [visibleRefunds]);
 
   const selectedOrderCandidate = useMemo(
     () => initialOrderCandidates.find((o) => o.id === selectedOrderId) ?? null,
@@ -440,66 +418,6 @@ export function RefundsDashboard({
           {statusMessage}
         </div>
       ) : null}
-
-      {/* KPI Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {isEs ? "Total de reembolsos" : "Total Refunds"}
-            </span>
-            <div className="rounded-lg bg-slate-100 p-2 text-slate-600">
-              <RotateCcw className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {summaryStats.totalCount}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs
-              ? `${summaryStats.fullCount} totales • ${summaryStats.partialCount} parciales`
-              : `${summaryStats.fullCount} full • ${summaryStats.partialCount} partial`}
-          </p>
-        </article>
-
-        <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {isEs ? "Monto total reembolsado" : "Total Amount Refunded"}
-            </span>
-            <div className="rounded-lg bg-slate-100 p-2 text-slate-600">
-              <DollarSign className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {formatMoney(summaryStats.totalAmount, defaultCurrency)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs
-              ? "Suma acumulada de dinero devuelto"
-              : "Cumulative money returned to customers"}
-          </p>
-        </article>
-
-        <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {isEs ? "Unidades reingresadas" : "Units Restocked"}
-            </span>
-            <div className="rounded-lg bg-slate-100 p-2 text-slate-600">
-              <Package className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {summaryStats.totalRestockedUnits}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs
-              ? "Unidades devueltas al inventario disponible"
-              : "Units returned to available variant inventory"}
-          </p>
-        </article>
-      </div>
 
       {/* Filters & Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">

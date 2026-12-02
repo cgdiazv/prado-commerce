@@ -10,19 +10,16 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CheckCircle2,
-  Clock,
   Ban,
   Receipt,
   Eye,
   Calendar,
-  DollarSign,
   User,
   Trash2,
   Printer,
   X,
   FileText,
   AlertCircle,
-  TrendingUp,
   Store,
   ChevronDown,
 } from "lucide-react";
@@ -186,31 +183,6 @@ export function ConsignmentsClient({
       return true;
     });
   }, [consignments, selectedStoreId, activeTab, statusFilter, searchTerm]);
-
-  // Overall KPI metrics
-  const metrics = useMemo(() => {
-    let totalAgreed = 0;
-    let totalSettled = 0;
-    let activeCount = 0;
-    let settledCount = 0;
-
-    for (const c of filteredConsignments) {
-      if (c.status === "ACTIVE") activeCount++;
-      if (c.status === "SETTLED") settledCount++;
-      totalAgreed += Number.parseFloat(String(c.totalAgreedAmount)) || 0;
-      totalSettled += Number.parseFloat(String(c.totalSettledAmount)) || 0;
-    }
-
-    const pendingBalance = Math.max(0, totalAgreed - totalSettled);
-
-    return {
-      activeCount,
-      settledCount,
-      totalAgreed,
-      totalSettled,
-      pendingBalance,
-    };
-  }, [filteredConsignments]);
 
   // Handle open settlement modal
   const openSettlementModal = (consignment: ConsignmentData) => {
@@ -408,71 +380,6 @@ export function ConsignmentsClient({
             <Plus className="h-4 w-4" />
             {isEs ? "Nueva Consignación" : "New Consignment"}
           </button>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Activas */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              {isEs ? "Consignaciones Activas" : "Active Consignments"}
-            </span>
-            <Clock className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">{metrics.activeCount}</div>
-          <p className="mt-1 text-xs text-slate-500">
-            {metrics.settledCount} {isEs ? "liquidadas en total" : "settled in total"}
-          </p>
-        </div>
-
-        {/* Card 2: Monto Total Pactado */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              {isEs ? "Valor Total Pactado" : "Total Consignment Value"}
-            </span>
-            <Boxes className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
-            {formatCurrency(metrics.totalAgreed)}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs ? "Mercadería bajo contrato" : "Merchandise under contract"}
-          </p>
-        </div>
-
-        {/* Card 3: Monto Liquidado */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              {isEs ? "Total Liquidado / Pagado" : "Total Settled / Paid"}
-            </span>
-            <CheckCircle2 className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
-            {formatCurrency(metrics.totalSettled)}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs ? "Ventas liquidadas y registradas" : "Units sold and settled"}
-          </p>
-        </div>
-
-        {/* Card 4: Saldo Pendiente */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-semibold uppercase tracking-wider">
-              {isEs ? "Saldo Pendiente" : "Pending Balance"}
-            </span>
-            <DollarSign className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">
-            {formatCurrency(metrics.pendingBalance)}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {isEs ? "Por liquidar o devolver" : "To be settled or returned"}
-          </p>
         </div>
       </div>
 
