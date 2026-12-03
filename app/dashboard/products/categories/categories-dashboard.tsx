@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { setStoredActiveStoreId, subscribeToActiveStoreChange } from "@/lib/dashboard-store-selection";
 
@@ -68,12 +68,23 @@ export function CategoriesDashboard({
   const [editingCategorySlug, setEditingCategorySlug] = useState("");
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [isCategorySaving, setIsCategorySaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const activeStore = stores.find((store) => store.id === activeStoreId) ?? null;
   const activeStoreCategories = useMemo(
     () => categories.filter((category) => category.storeId === activeStoreId),
     [categories, activeStoreId],
   );
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeStoreCategories;
+    return activeStoreCategories.filter(
+      (category) =>
+        category.name.toLowerCase().includes(q) ||
+        category.slug.toLowerCase().includes(q) ||
+        (category.description?.toLowerCase().includes(q) ?? false),
+    );
+  }, [activeStoreCategories, searchQuery]);
   const activeStoreCategoryNameById = useMemo(
     () =>
       new Map(
@@ -321,20 +332,36 @@ export function CategoriesDashboard({
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col gap-4 lg:max-w-md">
-          <label className="flex w-full flex-col gap-2">
-            <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
-            <select
-              value={activeStoreId}
-              onChange={(event) => void handleStoreChange(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
-            >
-              {stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.name} / {store.currency}
-                </option>
-              ))}
-            </select>
+        <div className="mt-6 flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+          <div className="w-full shrink-0 lg:w-52">
+            <div className="relative">
+              <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <select
+                value={activeStoreId}
+                onChange={(event) => void handleStoreChange(event.target.value)}
+                aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+                className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+              >
+                {stores.map((store) => (
+                  <option key={store.id} value={store.id}>
+                    {store.name} {store.currency ? `(${store.currency})` : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
+          </div>
+
+          <label className="relative w-full min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              aria-label={isEs ? "Buscar" : "Search"}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={isEs ? "Buscar categorías por nombre o slug..." : "Search categories by name or slug..."}
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+            />
           </label>
         </div>
 
@@ -344,12 +371,14 @@ export function CategoriesDashboard({
           </div>
         ) : null}
 
-        <div className="mt-8 overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-sm">
-          {activeStoreCategories.length === 0 ? (
+        <div className="mt-6 overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-sm">
+          {filteredCategories.length === 0 ? (
             <div className="p-10 text-center text-slate-500">
-              {activeStore
-                ? (isEs ? `Aún no hay categorías para ${activeStore.name}.` : `No categories yet for ${activeStore.name}.`)
-                : (isEs ? "Aún no hay categorías para esta tienda." : "No categories yet for this store.")}
+              {searchQuery.trim()
+                ? (isEs ? "No se encontraron categorías que coincidan con tu búsqueda." : "No categories match your search.")
+                : activeStore
+                  ? (isEs ? `Aún no hay categorías para ${activeStore.name}.` : `No categories yet for ${activeStore.name}.`)
+                  : (isEs ? "Aún no hay categorías para esta tienda." : "No categories yet for this store.")}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -365,7 +394,7 @@ export function CategoriesDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {activeStoreCategories.map((category) => {
+                  {filteredCategories.map((category) => {
                     const isEditing = editingCategoryId === category.id;
 
                     return (

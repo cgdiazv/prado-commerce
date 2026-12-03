@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Search, Users, Pencil, Trash2, Check, X, Store } from "lucide-react";
+import { Plus, Search, Users, Pencil, Trash2, Check, X, Store, ChevronDown } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 type Store = {
@@ -185,43 +185,45 @@ export function GroupsDashboard({
       </div>
 
       {/* Desktop Controls (lg+) */}
-      <div className="mt-6 hidden w-full flex-col gap-4 lg:flex lg:flex-row lg:items-end">
-        <div className="w-full shrink-0 flex-col gap-2 lg:w-56">
-          <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
-          <select
-            value={activeStoreId}
-            onChange={(e) => handleStoreChange(e.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
-          >
-            {stores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.currency})
-              </option>
-            ))}
-          </select>
+      <div className="hidden w-full flex-col gap-2.5 lg:flex lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <select
+              value={activeStoreId}
+              onChange={(e) => handleStoreChange(e.target.value)}
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.currency ? `(${s.currency})` : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
         </div>
 
-        <label className="w-full min-w-0 flex-1 flex-col gap-2">
-          <span className="text-sm font-medium text-slate-700">{isEs ? "Buscar" : "Search"}</span>
-          <div className="relative mt-2">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isEs ? "Buscar por nombre o descripción..." : "Search by name or description..."}
-              className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={isEs ? "Buscar por nombre o descripción..." : "Search by name or description..."}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </label>
       </div>
 

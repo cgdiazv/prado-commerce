@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
+  ChevronDown,
   Download,
   PackageCheck,
   Search,
@@ -214,88 +215,88 @@ export default function ReceiptsClient({ initialReceipts, stores, initialSelecte
       </div>
 
       {/* Filters Bar */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                isEs
-                  ? "Buscar por PO#, producto, SKU, proveedor o receptor..."
-                  : "Search by PO#, product, SKU, vendor or receiver..."
-              }
-              className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Store filter */}
-            {stores.length > 1 && (
-              <div className="flex items-center gap-2">
-                <StoreIcon className="h-4 w-4 text-slate-400" />
-                <select
-                  value={selectedStoreId}
-                  onChange={(e) => {
-                    const newId = e.target.value;
-                    setSelectedStoreId(newId);
-                    setStoredActiveStoreId(newId);
-                  }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-slate-400"
-                >
-                  <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
-                  {stores.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Date filter */}
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-slate-400" />
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none transition focus:border-slate-400"
-                title={isEs ? "Desde fecha" : "From date"}
-              />
-              <span className="text-xs text-slate-400">-</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none transition focus:border-slate-400"
-                title={isEs ? "Hasta fecha" : "To date"}
-              />
-              {(fromDate || toDate) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFromDate("");
-                    setToDate("");
-                  }}
-                  className="text-xs text-slate-400 hover:text-slate-600 underline"
-                >
-                  {isEs ? "Limpiar" : "Clear"}
-                </button>
-              )}
-            </div>
+      <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <select
+              value={selectedStoreId}
+              onChange={(e) => {
+                const newId = e.target.value;
+                setSelectedStoreId(newId);
+                setStoredActiveStoreId(newId);
+              }}
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.currency ? `(${s.currency})` : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           </div>
         </div>
+
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isEs
+                ? "Buscar por PO#, producto, SKU, proveedor o receptor..."
+                : "Search by PO#, product, SKU, vendor or receiver..."
+            }
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </label>
+
+        {/* Date filter */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Calendar className="h-4 w-4 text-slate-400" />
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-2xs outline-none transition focus:border-slate-400"
+            title={isEs ? "Desde fecha" : "From date"}
+          />
+          <span className="text-xs text-slate-400">-</span>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 shadow-2xs outline-none transition focus:border-slate-400"
+            title={isEs ? "Hasta fecha" : "To date"}
+          />
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate("");
+                setToDate("");
+              }}
+              className="text-xs font-medium text-slate-500 hover:text-slate-800 underline"
+            >
+              {isEs ? "Limpiar" : "Clear"}
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Receipts List Table */}
       <div className="overflow-hidden rounded-[8px] border border-slate-200 bg-white shadow-xs">

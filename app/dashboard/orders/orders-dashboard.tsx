@@ -501,26 +501,29 @@ export function OrdersDashboard({
                 !bulkAction ||
                 (bulkAction !== "clear" && selectedOrderIds.length === 0)
               }
-              className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isEs ? "Aplicar" : "Apply"}
             </button>
-            <select
-              value={bulkAction}
-              onChange={(event) => setBulkAction(event.target.value as typeof bulkAction)}
-              aria-label={isEs ? "Acciones por lote" : "Bulk actions"}
-              className="w-52 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
-            >
-              <option value="">{isEs ? "Seleccionar acción" : "Select action"}</option>
-              <option value="status_processing">{isEs ? "Marcar en proceso" : "Mark as processing"}</option>
-              <option value="status_completed">{isEs ? "Marcar como completado" : "Mark as completed"}</option>
-              <option value="status_cancelled">{isEs ? "Marcar como cancelado" : "Mark as cancelled"}</option>
-              <option value="status_cancelled_restock">{isEs ? "Cancelar y devolver al inventario" : "Cancel & restock inventory"}</option>
-              <option value="payment_paid">{isEs ? "Marcar como pagado" : "Mark as paid"}</option>
-              <option value="payment_refunded">{isEs ? "Marcar como reembolsado" : "Mark as refunded"}</option>
-              <option value="payment_refunded_restock">{isEs ? "Reembolsar y devolver al inventario" : "Refund & restock inventory"}</option>
-              <option value="clear">{isEs ? "Limpiar selección" : "Clear selection"}</option>
-            </select>
+            <div className="relative">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value as typeof bulkAction)}
+                aria-label={isEs ? "Acciones por lote" : "Bulk actions"}
+                className="w-52 appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+              >
+                <option value="">{isEs ? "Seleccionar acción" : "Select action"}</option>
+                <option value="status_processing">{isEs ? "Marcar en proceso" : "Mark as processing"}</option>
+                <option value="status_completed">{isEs ? "Marcar como completado" : "Mark as completed"}</option>
+                <option value="status_cancelled">{isEs ? "Marcar como cancelado" : "Mark as cancelled"}</option>
+                <option value="status_cancelled_restock">{isEs ? "Cancelar y devolver al inventario" : "Cancel & restock inventory"}</option>
+                <option value="payment_paid">{isEs ? "Marcar como pagado" : "Mark as paid"}</option>
+                <option value="payment_refunded">{isEs ? "Marcar como reembolsado" : "Mark as refunded"}</option>
+                <option value="payment_refunded_restock">{isEs ? "Reembolsar y devolver al inventario" : "Refund & restock inventory"}</option>
+                <option value="clear">{isEs ? "Limpiar selección" : "Clear selection"}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
           </div>
         </div>
 

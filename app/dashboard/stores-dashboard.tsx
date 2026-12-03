@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { getPlanLimits } from "@/lib/subscription";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
@@ -256,16 +256,19 @@ export function StoresDashboard({ initialStores, currentPlan = "STARTER", setupE
             </div>
           </div>
 
-          <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-md">
+          <div className="mt-6 flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+            <label className="relative w-full min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                type="search"
+                aria-label={isEs ? "Buscar tiendas" : "Search stores"}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={isEs ? "Buscar por nombre, slug, dominio o moneda" : "Search by name, slug, domain, or currency"}
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
               />
-            </div>
-            <p className="text-sm text-slate-500">
+            </label>
+            <p className="shrink-0 text-xs font-medium text-slate-500">
               {isEs
                 ? `${filteredStores.length} tienda${filteredStores.length === 1 ? "" : "s"} mostrada${filteredStores.length === 1 ? "" : "s"}`
                 : `${filteredStores.length} store${filteredStores.length === 1 ? "" : "s"} shown`}

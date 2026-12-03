@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, FileText, Loader2, Mail, MoreVertical, Pencil, Plus, Printer, Search, Store, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, FileText, Loader2, Mail, MoreVertical, Pencil, Plus, Printer, Search, Store, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 type StoreOption = { id: string; name: string; currency: string };
@@ -165,29 +165,38 @@ export function QuotesDashboard({
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{setupError || error}</div>
       ) : null}
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <label className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={isEs ? "Buscar cotización o cliente..." : "Search quote or customer..."}
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-slate-400"
-            />
-          </label>
-          <label className="relative sm:w-64">
-            <Store className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <select
               value={activeStoreId}
               onChange={(event) => setActiveStoreId(event.target.value)}
-              className="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-slate-400"
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
             >
-              <option value="ALL">{isEs ? "Todas las tiendas" : "All stores"}</option>
-              {initialStores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+              <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
+              {initialStores.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name} {store.currency ? `(${store.currency})` : ""}
+                </option>
+              ))}
             </select>
-          </label>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
         </div>
+
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={isEs ? "Buscar cotización o cliente..." : "Search quote or customer..."}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+          />
+        </label>
       </div>
 
       <div className="overflow-x-auto overflow-y-visible rounded-[8px] border border-slate-200 bg-white shadow-sm">

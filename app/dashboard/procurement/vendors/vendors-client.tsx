@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Search, Building2, Mail, Phone, MapPin, Trash2, Edit } from "lucide-react";
+import { Plus, Search, Building2, Mail, Phone, MapPin, Trash2, Edit, Store as StoreIcon, ChevronDown } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getStoredActiveStoreId, setStoredActiveStoreId, subscribeToActiveStoreChange } from "@/lib/dashboard-store-selection";
 
@@ -216,36 +216,42 @@ export default function VendorsClient({
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <select
+              value={selectedStoreId}
+              onChange={(e) => {
+                const newId = e.target.value;
+                setSelectedStoreId(newId);
+                setStoredActiveStoreId(newId);
+              }}
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
+              {initialStores.map((store) => (
+                <option key={store.id} value={store.id}>
+                  {store.name} {store.currency ? `(${store.currency})` : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
+        </div>
+
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={isEs ? "Buscar proveedor por nombre o correo..." : "Search vendor by name or email..."}
-            className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
           />
-        </div>
-
-        {initialStores.length > 1 && (
-          <select
-            value={selectedStoreId}
-            onChange={(e) => {
-              const newId = e.target.value;
-              setSelectedStoreId(newId);
-              setStoredActiveStoreId(newId);
-            }}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm outline-none transition focus:border-slate-400"
-          >
-            <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
-            {initialStores.map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.name}
-              </option>
-            ))}
-          </select>
-        )}
+        </label>
       </div>
 
       {/* Vendors Grid */}

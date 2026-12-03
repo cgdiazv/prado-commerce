@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, Pencil, Plus, Search, Tag, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, Search, Store as StoreIcon, Tag, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { setStoredActiveStoreId, subscribeToActiveStoreChange } from "@/lib/dashboard-store-selection";
 
@@ -304,29 +304,35 @@ export function BrandsDashboard({
         </div>
 
         {/* Filter & Controls Bar */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="w-full sm:w-64">
-            <select
-              value={activeStoreId}
-              onChange={(event) => void handleStoreChange(event.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-slate-400 shadow-2xs"
-            >
-              {stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.name} ({store.currency})
-                </option>
-              ))}
-            </select>
+        <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+          <div className="w-full shrink-0 lg:w-52">
+            <div className="relative">
+              <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <select
+                value={activeStoreId}
+                onChange={(event) => void handleStoreChange(event.target.value)}
+                aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+                className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+              >
+                {stores.map((store) => (
+                  <option key={store.id} value={store.id}>
+                    {store.name} {store.currency ? `(${store.currency})` : ""}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
           </div>
 
-          <div className="relative flex-1">
+          <label className="relative w-full min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="text"
+              type="search"
+              aria-label={isEs ? "Buscar" : "Search"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={isEs ? "Buscar marcas por nombre o descripción..." : "Search brands by name or description..."}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-xs outline-none transition placeholder:text-slate-400 focus:border-slate-400 shadow-2xs"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
             />
             {searchQuery && (
               <button
@@ -337,7 +343,7 @@ export function BrandsDashboard({
                 <X className="h-4 w-4" />
               </button>
             )}
-          </div>
+          </label>
         </div>
 
         {brandError ? (

@@ -731,15 +731,15 @@ export function ProductsDashboard({
         </div>
 
         {/* Desktop Controls (lg+) */}
-        <div className="mt-8 hidden w-full flex-col gap-4 lg:flex lg:flex-row lg:items-center">
-          <div className="w-full shrink-0 lg:w-56">
+        <div className="mt-6 hidden w-full flex-col gap-2.5 lg:flex lg:flex-row lg:items-center">
+          <div className="w-full shrink-0 lg:w-52">
             <div className="relative">
-              <Store className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <select
                 value={activeStoreId}
                 onChange={(event) => void handleStoreChange(event.target.value)}
                 aria-label={isEs ? "Seleccionar tienda" : "Select store"}
-                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-9 text-sm font-medium text-slate-700 outline-none transition hover:bg-slate-50 focus:border-slate-400 shadow-2xs appearance-none cursor-pointer"
+                className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
               >
                 <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
                 {stores.map((store) => (
@@ -752,7 +752,7 @@ export function ProductsDashboard({
             </div>
           </div>
           <label className="relative flex w-full min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               ref={searchInputRef}
               type="search"
@@ -763,7 +763,7 @@ export function ProductsDashboard({
                 setCurrentPage(1);
               }}
               placeholder={isEs ? "Buscar por código de barra, SKU, título... (F2 o escanear)" : "Search by barcode, SKU, title... (F2 or scan)"}
-              className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
             />
             {query ? (
               <button
@@ -785,7 +785,7 @@ export function ProductsDashboard({
             )}
           </label>
 
-          <div className="flex w-full items-center gap-3 shrink-0 lg:ml-auto lg:w-auto">
+          <div className="flex w-full items-center gap-2 shrink-0 lg:ml-auto lg:w-auto">
             <button
               type="button"
               onClick={() => void handleApplyBulkAction()}
@@ -794,20 +794,23 @@ export function ProductsDashboard({
                 !bulkAction ||
                 (bulkAction === "delete" && selectedProductIds.length === 0)
               }
-              className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isEs ? "Aplicar" : "Apply"}
             </button>
-            <select
-              value={bulkAction}
-              onChange={(event) => setBulkAction(event.target.value as "" | "clear" | "delete")}
-              aria-label={isEs ? "Acciones por lote" : "Bulk actions"}
-              className="w-44 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
-            >
-              <option value="">{isEs ? "Seleccionar acción" : "Select action"}</option>
-              <option value="delete">{isEs ? "Eliminar seleccionados" : "Delete selected"}</option>
-              <option value="clear">{isEs ? "Limpiar selección" : "Clear selection"}</option>
-            </select>
+            <div className="relative">
+              <select
+                value={bulkAction}
+                onChange={(event) => setBulkAction(event.target.value as "" | "clear" | "delete")}
+                aria-label={isEs ? "Acciones por lote" : "Bulk actions"}
+                className="w-48 appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+              >
+                <option value="">{isEs ? "Seleccionar acción" : "Select action"}</option>
+                <option value="delete">{isEs ? "Eliminar seleccionados" : "Delete selected"}</option>
+                <option value="clear">{isEs ? "Limpiar selección" : "Clear selection"}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
           </div>
         </div>
 

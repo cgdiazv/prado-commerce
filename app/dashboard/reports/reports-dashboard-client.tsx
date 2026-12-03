@@ -575,9 +575,9 @@ export default function ReportsDashboardClient({
       </div>
 
       {/* Desktop Controls (hidden lg:flex) */}
-      <div className="hidden w-full flex-row items-center gap-3 lg:flex">
+      <div className="hidden w-full flex-row items-center gap-2.5 lg:flex">
         {/* Store selector to the left of all */}
-        <div className="relative shrink-0">
+        <div className="relative w-52 shrink-0">
           <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <select
             value={selectedStoreId}
@@ -586,7 +586,8 @@ export default function ReportsDashboardClient({
               setSelectedStoreId(newId);
               setStoredActiveStoreId(newId);
             }}
-            className="h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-slate-400 shadow-2xs appearance-none cursor-pointer"
+            aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+            className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
           >
             <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
             {stores.map((s) => (
@@ -595,7 +596,7 @@ export default function ReportsDashboardClient({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         </div>
 
         {/* Report Type selector */}
@@ -618,7 +619,8 @@ export default function ReportsDashboardClient({
               }
               handleTabChange(e.target.value as ReportTab);
             }}
-            className="h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-slate-400 shadow-2xs appearance-none cursor-pointer"
+            aria-label={isEs ? "Tipo de reporte" : "Report type"}
+            className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
           >
             <option value="customers">
               {isEs ? "Ventas y Productos por Cliente" : "Sales by Customer"}
@@ -636,14 +638,15 @@ export default function ReportsDashboardClient({
               {isEs ? "Cierre de Día (Day End)" : "Day End Report"}
             </option>
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         </div>
 
         {/* Search Input for Current Tab */}
-        <div className="relative flex-1 min-w-[200px]">
+        <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
-            type="text"
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
@@ -655,7 +658,7 @@ export default function ReportsDashboardClient({
                   ? "Buscar por nombre de marca o producto..."
                   : "Search brand or product name..."
             }
-            className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-xs outline-none transition placeholder:text-slate-400 focus:border-slate-400 shadow-2xs"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
           />
           {searchQuery && (
             <button
@@ -666,15 +669,16 @@ export default function ReportsDashboardClient({
               <X className="h-4 w-4" />
             </button>
           )}
-        </div>
+        </label>
 
         {/* Year selector */}
         <div className="relative shrink-0">
-          <Calendar className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}
-            className="h-10 rounded-xl border border-slate-200 bg-white pl-8 pr-8 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-50 focus:border-slate-400 shadow-2xs appearance-none cursor-pointer"
+            aria-label={isEs ? "Año" : "Year"}
+            className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
           >
             <option value="ALL">{isEs ? "Todos los años" : "All Years"}</option>
             {availableYears.map((yr) => (
@@ -683,7 +687,7 @@ export default function ReportsDashboardClient({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         </div>
       </div>
 

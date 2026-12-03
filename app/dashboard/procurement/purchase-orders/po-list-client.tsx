@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Search, FileText } from "lucide-react";
+import { ChevronDown, FileText, Plus, Search, Store as StoreIcon } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import { getStoredActiveStoreId, setStoredActiveStoreId, subscribeToActiveStoreChange } from "@/lib/dashboard-store-selection";
 
@@ -213,23 +213,10 @@ export default function POListClient({
       </div>
 
       {/* Filters Bar */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder={isEs ? "Buscar por N.º de OC o proveedor..." : "Search by PO # or vendor..."}
-            className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-2 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {initialStores.length > 1 && (
+      <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <StoreIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <select
               value={selectedStoreId}
               onChange={(e) => {
@@ -238,48 +225,75 @@ export default function POListClient({
                 setStoredActiveStoreId(newId);
                 setCurrentPage(1);
               }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none transition focus:border-slate-400"
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
             >
               <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
               {initialStores.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name}
+                  {s.name} {s.currency ? `(${s.currency})` : ""}
                 </option>
               ))}
             </select>
-          )}
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
+        </div>
 
-          <select
-            value={selectedVendorId}
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
+            value={searchQuery}
             onChange={(e) => {
-              setSelectedVendorId(e.target.value);
+              setSearchQuery(e.target.value);
               setCurrentPage(1);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none transition focus:border-slate-400"
-          >
-            <option value="ALL">{isEs ? "Todos los proveedores" : "All Vendors"}</option>
-            {initialVendors.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            placeholder={isEs ? "Buscar por N.º de OC o proveedor..." : "Search by PO # or vendor..."}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+          />
+        </label>
 
-          <select
-            value={selectedStatus}
-            onChange={(e) => {
-              setSelectedStatus(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none transition focus:border-slate-400"
-          >
-            <option value="ALL">{isEs ? "Todos los estados" : "All Statuses"}</option>
-            <option value="DRAFT">{isEs ? "BORRADOR" : "DRAFT"}</option>
-            <option value="SENT">{isEs ? "ENVIADA" : "SENT"}</option>
-            <option value="PARTIAL">{isEs ? "PARCIAL" : "PARTIAL"}</option>
-            <option value="RECEIVED">{isEs ? "RECIBIDA" : "RECEIVED"}</option>
-            <option value="CANCELLED">{isEs ? "CANCELADA" : "CANCELLED"}</option>
-          </select>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="relative">
+            <select
+              value={selectedVendorId}
+              onChange={(e) => {
+                setSelectedVendorId(e.target.value);
+                setCurrentPage(1);
+              }}
+              aria-label={isEs ? "Proveedor" : "Vendor"}
+              className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todos los proveedores" : "All Vendors"}</option>
+              {initialVendors.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
+
+          <div className="relative">
+            <select
+              value={selectedStatus}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setCurrentPage(1);
+              }}
+              aria-label={isEs ? "Estado" : "Status"}
+              className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todos los estados" : "All Statuses"}</option>
+              <option value="DRAFT">{isEs ? "BORRADOR" : "DRAFT"}</option>
+              <option value="SENT">{isEs ? "ENVIADA" : "SENT"}</option>
+              <option value="PARTIAL">{isEs ? "PARCIAL" : "PARTIAL"}</option>
+              <option value="RECEIVED">{isEs ? "RECIBIDA" : "RECEIVED"}</option>
+              <option value="CANCELLED">{isEs ? "CANCELADA" : "CANCELLED"}</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
         </div>
       </div>
 

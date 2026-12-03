@@ -347,29 +347,6 @@ export function ConsignmentsClient({
         </div>
 
         <div className="flex items-center gap-3">
-          {stores.length > 1 && (
-            <div className="relative shrink-0">
-              <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <select
-                value={selectedStoreId}
-                onChange={(e) => {
-                  const newId = e.target.value;
-                  setSelectedStoreId(newId);
-                  setStoredActiveStoreId(newId);
-                }}
-                className="appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-sm font-medium text-slate-700 shadow-sm focus:border-violet-500 focus:outline-none cursor-pointer hover:bg-slate-50 transition"
-              >
-                <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
-                {stores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            </div>
-          )}
-
           <button
             onClick={() => {
               setNewStoreId(selectedStoreId !== "ALL" ? selectedStoreId : stores[0]?.id || "");
@@ -383,67 +360,73 @@ export function ConsignmentsClient({
         </div>
       </div>
 
-      {/* Tabs & Filters */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        {/* Type tabs */}
-        <div className="inline-flex rounded-xl bg-slate-100 p-1">
-          <button
-            onClick={() => setActiveTab("ALL")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-              activeTab === "ALL"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            {isEs ? "Todas" : "All"}
-          </button>
-          <button
-            onClick={() => setActiveTab("RECEIVED")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-              activeTab === "RECEIVED"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ArrowDownLeft className="h-3.5 w-3.5 text-slate-500" />
-            {isEs ? "Recibidas (de Proveedor)" : "Received (from Vendor)"}
-          </button>
-          <button
-            onClick={() => setActiveTab("GIVEN")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-              activeTab === "GIVEN"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <ArrowUpRight className="h-3.5 w-3.5 text-slate-500" />
-            {isEs ? "Entregadas (a Tercero)" : "Given (to Third Party)"}
-          </button>
+      {/* Filters Bar */}
+      <div className="flex w-full flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="w-full shrink-0 lg:w-52">
+          <div className="relative">
+            <Store className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <select
+              value={selectedStoreId}
+              onChange={(e) => {
+                const newId = e.target.value;
+                setSelectedStoreId(newId);
+                setStoredActiveStoreId(newId);
+              }}
+              aria-label={isEs ? "Seleccionar tienda" : "Select store"}
+              className="w-full appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todas las tiendas" : "All Stores"}</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.currency ? `(${s.currency})` : ""}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
         </div>
 
-        {/* Search & Status filter */}
-        <div className="flex flex-1 items-center gap-3 md:justify-end">
-          <div className="relative w-full max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isEs ? "Buscar código, contacto, producto..." : "Search code, contact, product..."}
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 shadow-xs focus:border-slate-400 focus:outline-none"
-            />
+        <label className="relative w-full min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label={isEs ? "Buscar" : "Search"}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={isEs ? "Buscar código, contacto, producto..." : "Search code, contact, product..."}
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="relative">
+            <select
+              value={activeTab}
+              onChange={(e) => setActiveTab(e.target.value as "ALL" | "RECEIVED" | "GIVEN")}
+              aria-label={isEs ? "Tipo de consignación" : "Consignment type"}
+              className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todos los tipos" : "All types"}</option>
+              <option value="RECEIVED">{isEs ? "Recibidas (de Proveedor)" : "Received (from Vendor)"}</option>
+              <option value="GIVEN">{isEs ? "Entregadas (a Tercero)" : "Given (to Third Party)"}</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-xs focus:border-slate-400 focus:outline-none"
-          >
-            <option value="ALL">{isEs ? "Todos los estados" : "All statuses"}</option>
-            <option value="ACTIVE">{isEs ? "Activas" : "Active"}</option>
-            <option value="SETTLED">{isEs ? "Liquidadas" : "Settled"}</option>
-            <option value="CANCELLED">{isEs ? "Canceladas" : "Cancelled"}</option>
-          </select>
+          <div className="relative">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label={isEs ? "Estado" : "Status"}
+              className="appearance-none cursor-pointer rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-8 text-sm font-medium text-slate-700 shadow-2xs outline-none transition hover:bg-slate-50 focus:border-slate-400"
+            >
+              <option value="ALL">{isEs ? "Todos los estados" : "All statuses"}</option>
+              <option value="ACTIVE">{isEs ? "Activas" : "Active"}</option>
+              <option value="SETTLED">{isEs ? "Liquidadas" : "Settled"}</option>
+              <option value="CANCELLED">{isEs ? "Canceladas" : "Cancelled"}</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          </div>
         </div>
       </div>
 
