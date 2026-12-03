@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { resolveServerActiveStoreId } from "@/lib/server-active-store";
+import { getOrderAttributionMap } from "@/lib/order-attribution";
 import { OrdersDashboard, type Order } from "./orders-dashboard";
 
 type OrdersPageProps = {
@@ -115,11 +116,13 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
         })
       : [];
 
+    const attributionMap = await getOrderAttributionMap(orders.map((o) => o.id));
+
     const serializedOrders: Order[] = orders.map((order) => {
       const itemsCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
       const shippingNum = Number(order.shipping);
       const isPos = order.paymentProvider === "pos";
-      const channel = isPos ? "POS" : "Online Store";
+      const channel = attributionMap.get(order.id)?.trim() || (isPos ? "POS" : "Online Store");
       const deliveryMethod = isPos
         ? "In-Store Pickup"
         : shippingNum <= 0

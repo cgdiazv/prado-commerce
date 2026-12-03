@@ -7,7 +7,31 @@ import { Check, ExternalLink, Loader2, Plus, Printer, Search, Trash2, UserPlus, 
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 type StoreOption = { id: string; name: string; currency: string };
-type CustomerOption = { id: string; email: string; firstName: string | null; lastName: string | null; phone: string | null };
+type AddressRecord = {
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+};
+type AddressForm = {
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+};
+type CustomerOption = {
+  id: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  shippingAddress?: AddressRecord | null;
+  billingAddress?: AddressRecord | null;
+};
 type ProductOption = {
   variantId: string;
   title: string;
@@ -39,6 +63,7 @@ export type InitialQuote = {
   currency: string;
   tax: string;
   shipping: string;
+  quoteDate?: string;
   validUntil: string;
   notes: string;
   convertedOrderId: string | null;
@@ -49,6 +74,62 @@ export type InitialQuote = {
     variantId: string | null;
   }>;
 };
+
+const emptyAddress: AddressForm = {
+  line1: "",
+  line2: "",
+  city: "",
+  state: "",
+  postalCode: "",
+  country: "",
+};
+
+function getTodayDateInputValue(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseAddressForm(address: AddressRecord | null | undefined): AddressForm {
+  if (!address || typeof address !== "object") {
+    return { ...emptyAddress };
+  }
+  return {
+    line1: address.line1 ?? "",
+    line2: address.line2 ?? "",
+    city: address.city ?? "",
+    state: address.state ?? "",
+    postalCode: address.postalCode ?? "",
+    country: address.country ?? "",
+  };
+}
+
+function hasAddressValues(address: AddressForm): boolean {
+  return Boolean(
+    address.line1.trim() ||
+      address.line2.trim() ||
+      address.city.trim() ||
+      address.state.trim() ||
+      address.postalCode.trim() ||
+      address.country.trim(),
+  );
+}
+
+function serializeAddressPayload(address: AddressForm): AddressRecord | null {
+  if (!hasAddressValues(address)) {
+    return null;
+  }
+  return {
+    line1: address.line1.trim() || null,
+    line2: address.line2.trim() || null,
+    city: address.city.trim() || null,
+    state: address.state.trim() || null,
+    postalCode: address.postalCode.trim() || null,
+    country: address.country.trim() || null,
+  };
+}
 
 const newItem: Item = { title: "", price: "0.00", priceTier: "P1", quantity: "1", variantId: null, query: "", isSearchOpen: false };
 
@@ -83,11 +164,13 @@ function formatCustomerLabel(entry: CustomerOption, isEs: boolean) {
 export function QuoteForm({
   stores,
   selectedStoreId,
+  nextQuoteNumber = null,
   setupError = null,
   initialQuote = null,
 }: {
   stores: StoreOption[];
   selectedStoreId: string | null;
+  nextQuoteNumber?: number | null;
   setupError?: string | null;
   initialQuote?: InitialQuote | null;
 }) {
@@ -133,8 +216,18 @@ export function QuoteForm({
   );
   const [tax, setTax] = useState(initialQuote?.tax ?? "0.00");
   const [shipping, setShipping] = useState(initialQuote?.shipping ?? "0.00");
+  const [quoteDate, setQuoteDate] = useState<string>(
+    () => initialQuote?.quoteDate ?? getTodayDateInputValue(),
+  );
   const [validUntil, setValidUntil] = useState(initialQuote?.validUntil ?? "");
   const [notes, setNotes] = useState(initialQuote?.notes ?? "");
+  const [shippingAddress, setShippingAddress] = useState<AddressForm>(() =>
+    parseAddressForm(initialCustomer?.shippingAddress),
+  );
+  const [billingAddress, setBillingAddress] = useState<AddressForm>(() =>
+    parseAddressForm(initialCustomer?.billingAddress),
+  );
+  const [sameAsShipping, setSameAsShipping] = useState(false);
   const [sendEmailNow, setSendEmailNow] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -210,12 +303,48 @@ export function QuoteForm({
     ).slice(0, 10);
   }, [customers, customerQuery]);
 
+  const effectiveBillingAddress = sameAsShipping ? shippingAddress : billingAddress;
+  const taxAmount = useMemo(() => {
+    const value = Number.parseFloat(tax);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }, [tax]);
+  const shippingAmount = useMemo(() => {
+    const value = Number.parseFloat(shipping);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }, [shipping]);
   const subtotal = useMemo(() => items.reduce((sum, item) => {
     const price = Number.parseFloat(item.price);
     const quantity = Number.parseInt(item.quantity, 10);
     return Number.isFinite(price) && Number.isFinite(quantity) ? sum + price * quantity : sum;
   }, 0), [items]);
-  const total = subtotal + (Number.parseFloat(tax) || 0) + (Number.parseFloat(shipping) || 0);
+  const total = subtotal + taxAmount + shippingAmount;
+
+  function updateShippingAddress(field: keyof AddressForm, value: string) {
+    setShippingAddress((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateBillingAddress(field: keyof AddressForm, value: string) {
+    setBillingAddress((current) => ({ ...current, [field]: value }));
+  }
+
+  function handleSelectCustomer(entry: CustomerOption) {
+    setCustomer(entry);
+    setCustomerQuery(customerLabel(entry));
+    setShippingAddress(parseAddressForm(entry.shippingAddress));
+    setBillingAddress(parseAddressForm(entry.billingAddress));
+    setSameAsShipping(false);
+    setIsCustomerSearchOpen(false);
+    setError(null);
+  }
+
+  function handleClearCustomer() {
+    setCustomer(null);
+    setCustomerQuery("");
+    setShippingAddress({ ...emptyAddress });
+    setBillingAddress({ ...emptyAddress });
+    setSameAsShipping(false);
+    setIsCustomerSearchOpen(true);
+  }
 
   function updateItem(index: number, patch: Partial<Item>) {
     setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
@@ -316,10 +445,7 @@ export function QuoteForm({
         created,
         ...current.filter((entry) => entry.id !== created.id),
       ]);
-      setCustomer(created);
-      setCustomerQuery(customerLabel(created));
-      setIsCustomerSearchOpen(false);
-      setError(null);
+      handleSelectCustomer(created);
       setIsNewCustomerModalOpen(false);
     } catch (createError) {
       setNewCustomerError(
@@ -350,6 +476,9 @@ export function QuoteForm({
 
     setIsSaving(true);
     try {
+      const shippingPayload = serializeAddressPayload(shippingAddress);
+      const billingPayload = serializeAddressPayload(effectiveBillingAddress);
+
       const response = await fetch(
         isEditing ? `/api/quotes/${initialQuote!.id}` : "/api/quotes",
         {
@@ -361,7 +490,10 @@ export function QuoteForm({
             currency,
             tax,
             shipping,
+            quoteDate: quoteDate || undefined,
             validUntil,
+            shippingAddress: shippingPayload,
+            billingAddress: billingPayload,
             notes,
             items,
           }),
@@ -424,32 +556,41 @@ export function QuoteForm({
     }
   }
 
+  const displayQuoteNumber = isEditing ? initialQuote!.quoteNumber : nextQuoteNumber;
+  const statusLabel =
+    status === "SENT"
+      ? isEs ? "Enviada" : "Sent"
+      : status === "CONVERTED" || status === "ACCEPTED"
+        ? isEs ? "Convertida" : "Converted"
+        : status === "REJECTED"
+          ? isEs ? "Rechazada" : "Rejected"
+          : status === "EXPIRED"
+            ? isEs ? "Vencida" : "Expired"
+            : isEs ? "Borrador" : "Draft";
+
   return (
     <section className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-950">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-2xl font-semibold text-slate-950">
             {isEditing
               ? isEs
-                ? `Cotización #${initialQuote!.quoteNumber}`
-                : `Quote #${initialQuote!.quoteNumber}`
+                ? "Editar cotización"
+                : "Edit quote"
               : isEs
-                ? "Nueva cotización"
-                : "New quote"}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {isReadOnly
-              ? isEs
-                ? "Esta cotización ya fue convertida en un pedido y es de solo lectura."
-                : "This quote has already been converted into an order and is read-only."
-              : isEditing
-                ? isEs
-                  ? "Actualiza el cliente, los artículos, impuestos o notas de esta cotización."
-                  : "Update the customer, line items, totals, or notes for this quote."
-                : isEs
-                  ? "Selecciona un cliente y los productos a cotizar."
-                  : "Select a customer and the products to quote."}
-          </p>
+                ? "Crear cotización"
+                : "Create quote"}
+          </h2>
+          {typeof displayQuoteNumber === "number" ? (
+            <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-sm font-semibold text-slate-700">
+              #{displayQuoteNumber}
+            </span>
+          ) : null}
+          {isEditing ? (
+            <span className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
+              {statusLabel}
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           {isEditing ? (
@@ -468,7 +609,13 @@ export function QuoteForm({
               {isEs ? "Imprimir" : "Print"}
             </button>
           ) : null}
-          <button type="button" onClick={() => router.back()} className="rounded-full border border-slate-300 px-3.5 py-2 text-sm text-slate-600 transition hover:bg-slate-50">{isEs ? "Volver" : "Back"}</button>
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="rounded-full border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            {isEs ? "Volver" : "Back"}
+          </button>
         </div>
       </div>
 
@@ -509,191 +656,394 @@ export function QuoteForm({
       ) : null}
 
       <form onSubmit={submit} className="space-y-6">
-        <div
-          className={`grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${
-            isEditing ? "sm:grid-cols-2" : "sm:grid-cols-3"
-          }`}
-        >
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
-            <select
-              value={storeId}
-              disabled={isEditing || isReadOnly}
-              onChange={(event) => {
-                setStoreId(event.target.value);
-                setCustomer(null);
-                setCustomerQuery("");
-                setItems([{ ...newItem }]);
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none disabled:bg-slate-50 disabled:text-slate-500"
-              required
-            >
-              {stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
-            </select>
-          </label>
-
-          <div
-            className="relative flex flex-col gap-2"
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                setIsCustomerSearchOpen(false);
-              }
-            }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="quote-customer" className="text-sm font-medium text-slate-700">{isEs ? "Cliente" : "Customer"}</label>
-              {!isReadOnly ? (
-                <button
-                  type="button"
-                  disabled={!storeId}
-                  onClick={() => openNewCustomerModal()}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 transition hover:text-cyan-800 disabled:opacity-50"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  {isEs ? "Nuevo cliente" : "New customer"}
-                </button>
-              ) : null}
-            </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                id="quote-customer"
-                value={customerQuery}
-                disabled={isReadOnly}
+        {/* Quote Details Card */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
+              <select
+                value={storeId}
+                disabled={isEditing || isReadOnly}
                 onChange={(event) => {
-                  setCustomerQuery(event.target.value);
+                  setStoreId(event.target.value);
                   setCustomer(null);
-                  setIsCustomerSearchOpen(true);
+                  setCustomerQuery("");
+                  setShippingAddress({ ...emptyAddress });
+                  setBillingAddress({ ...emptyAddress });
+                  setSameAsShipping(false);
+                  setItems([{ ...newItem }]);
                 }}
-                placeholder={isEs ? "Buscar cliente..." : "Search customer..."}
-                className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-10 text-sm outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
                 required
-                role="combobox"
-                aria-expanded={isCustomerSearchOpen}
-                aria-controls="quote-customer-results"
-                onFocus={() => {
-                  if (!isReadOnly) setIsCustomerSearchOpen(true);
-                }}
-              />
-              {customerQuery && !isReadOnly ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomer(null);
-                    setCustomerQuery("");
-                    setIsCustomerSearchOpen(true);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  aria-label={isEs ? "Limpiar cliente" : "Clear customer"}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
-            {!isReadOnly && !isCustomerSearchOpen && customerQuery.trim() && !customer ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                <span>
-                  {isEs
-                    ? "Selecciona un cliente de la lista o crea uno nuevo."
-                    : "Select a customer from the list or create a new one."}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openNewCustomerModal()}
-                  className="inline-flex items-center gap-1 font-semibold text-cyan-800 underline underline-offset-2 hover:text-cyan-950"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  {isEs
-                    ? `Crear "${customerQuery.trim()}"`
-                    : `Create "${customerQuery.trim()}"`}
-                </button>
-              </div>
-            ) : null}
-            {!isReadOnly && isCustomerSearchOpen ? (
-              <div
-                id="quote-customer-results"
-                role="listbox"
-                className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
               >
-                {filteredCustomers.length ? filteredCustomers.map((entry) => {
-                  const name = [entry.firstName, entry.lastName].filter(Boolean).join(" ");
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      role="option"
-                      aria-selected={customer?.id === entry.id}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setCustomer(entry);
-                        setCustomerQuery(customerLabel(entry));
-                        setIsCustomerSearchOpen(false);
-                        setError(null);
-                      }}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-slate-900">{name || (isEs ? "Cliente" : "Customer")}</span>
-                        <span className="block truncate text-xs text-slate-500">{entry.email}{entry.phone ? ` · ${entry.phone}` : ""}</span>
-                      </span>
-                      {customer?.id === entry.id ? <Check className="h-4 w-4 shrink-0 text-cyan-600" /> : null}
-                    </button>
-                  );
-                }) : (
-                  <p className="px-4 py-3 text-sm text-slate-500">{isEs ? "No se encontraron clientes." : "No customers found."}</p>
-                )}
-                <div className="border-t border-slate-100 p-1.5">
+                {stores.map((store) => (
+                  <option key={store.id} value={store.id}>
+                    {store.name} / {store.currency}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-slate-700">{isEs ? "Fecha" : "Date"}</span>
+              <input
+                type="date"
+                value={quoteDate}
+                disabled={isReadOnly}
+                onChange={(event) => setQuoteDate(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </label>
+
+            <div
+              className="relative flex flex-col gap-2"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setIsCustomerSearchOpen(false);
+                }
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="quote-customer" className="text-sm font-medium text-slate-700">
+                  {isEs ? "Cliente" : "Customer"}
+                </label>
+                {!isReadOnly ? (
                   <button
                     type="button"
-                    onMouseDown={(event) => event.preventDefault()}
+                    disabled={!storeId}
                     onClick={() => openNewCustomerModal()}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-700 transition hover:text-cyan-800 disabled:opacity-50"
                   >
-                    <UserPlus className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {customerQuery.trim() && !customer
-                        ? isEs
-                          ? `Crear "${customerQuery.trim()}" como nuevo cliente`
-                          : `Create "${customerQuery.trim()}" as new customer`
-                        : isEs
-                          ? "Crear nuevo cliente"
-                          : "Create new customer"}
-                    </span>
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {isEs ? "Nuevo cliente" : "New customer"}
+                  </button>
+                ) : null}
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  id="quote-customer"
+                  value={customerQuery}
+                  disabled={isReadOnly}
+                  onChange={(event) => {
+                    setCustomerQuery(event.target.value);
+                    setCustomer(null);
+                    setIsCustomerSearchOpen(true);
+                  }}
+                  placeholder={
+                    isEs
+                      ? "Buscar por nombre, correo o teléfono..."
+                      : "Search by name, email, or phone..."
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                  autoComplete="off"
+                  required
+                  role="combobox"
+                  aria-expanded={isCustomerSearchOpen}
+                  aria-controls="quote-customer-results"
+                  onFocus={() => {
+                    if (!isReadOnly) setIsCustomerSearchOpen(true);
+                  }}
+                />
+                {customerQuery && !isReadOnly ? (
+                  <button
+                    type="button"
+                    onClick={handleClearCustomer}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    aria-label={isEs ? "Limpiar cliente" : "Clear customer"}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+              {!isReadOnly && !isCustomerSearchOpen && customerQuery.trim() && !customer ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <span>
+                    {isEs
+                      ? "Selecciona un cliente de la lista o crea uno nuevo."
+                      : "Select a customer from the list or create a new one."}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openNewCustomerModal()}
+                    className="inline-flex items-center gap-1 font-semibold text-cyan-800 underline underline-offset-2 hover:text-cyan-950"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {isEs
+                      ? `Crear "${customerQuery.trim()}"`
+                      : `Create "${customerQuery.trim()}"`}
                   </button>
                 </div>
-              </div>
-            ) : null}
-          </div>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-slate-700">{isEs ? "Válida hasta" : "Valid until"}</span>
-            <input type="date" value={validUntil} disabled={isReadOnly} onChange={(event) => setValidUntil(event.target.value)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500" />
-          </label>
-          {isEditing ? (
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-medium text-slate-700">{isEs ? "Estado" : "Status"}</span>
-              <div className="flex h-[46px] items-center rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-700">
-                {status === "SENT"
-                  ? isEs ? "Enviada" : "Sent"
-                  : status === "CONVERTED" || status === "ACCEPTED"
-                    ? isEs ? "Convertida" : "Converted"
-                    : status === "REJECTED"
-                      ? isEs ? "Rechazada" : "Rejected"
-                      : status === "EXPIRED"
-                        ? isEs ? "Vencida" : "Expired"
-                        : isEs ? "Borrador" : "Draft"}
-              </div>
+              ) : null}
+              {!isReadOnly && isCustomerSearchOpen ? (
+                <div
+                  id="quote-customer-results"
+                  role="listbox"
+                  className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+                >
+                  {filteredCustomers.length ? filteredCustomers.map((entry) => {
+                    const name = [entry.firstName, entry.lastName].filter(Boolean).join(" ");
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        role="option"
+                        aria-selected={customer?.id === entry.id}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => handleSelectCustomer(entry)}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-slate-900">
+                            {name || (isEs ? "Cliente" : "Customer")}
+                          </span>
+                          <span className="block truncate text-xs text-slate-500">
+                            {entry.email}
+                            {entry.phone ? ` · ${entry.phone}` : ""}
+                          </span>
+                        </span>
+                        {customer?.id === entry.id ? <Check className="h-4 w-4 shrink-0 text-cyan-600" /> : null}
+                      </button>
+                    );
+                  }) : (
+                    <p className="px-4 py-3 text-sm text-slate-500">
+                      {isEs ? "No se encontraron clientes." : "No customers found."}
+                    </p>
+                  )}
+                  <div className="border-t border-slate-100 p-1.5">
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => openNewCustomerModal()}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50"
+                    >
+                      <UserPlus className="h-4 w-4 shrink-0" />
+                      <span className="truncate">
+                        {customerQuery.trim() && !customer
+                          ? isEs
+                            ? `Crear "${customerQuery.trim()}" como nuevo cliente`
+                            : `Create "${customerQuery.trim()}" as new customer`
+                          : isEs
+                            ? "Crear nuevo cliente"
+                            : "Create new customer"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+
+            <label className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-slate-700">{isEs ? "Válida hasta" : "Valid until"}</span>
+              <input
+                type="date"
+                value={validUntil}
+                disabled={isReadOnly}
+                onChange={(event) => setValidUntil(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </label>
+          </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">{isEs ? "Artículos" : "Line items"}</h2>
-            {!isReadOnly ? (
-              <button type="button" onClick={() => setItems((current) => [...current, { ...newItem }])} className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-3 py-1.5 text-sm text-slate-700"><Plus className="h-4 w-4" />{isEs ? "Agregar artículo" : "Add item"}</button>
-            ) : null}
+        {/* Customer Addresses Card */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          {customer &&
+          !hasAddressValues(parseAddressForm(customer.shippingAddress)) &&
+          !hasAddressValues(parseAddressForm(customer.billingAddress)) ? (
+            <p className="text-xs text-slate-500">
+              {isEs
+                ? "Sin direcciones en el perfil — agrégalas aquí para guardarlas en el cliente."
+                : "No addresses on customer profile — add them here to save to the customer profile."}
+            </p>
+          ) : null}
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            {/* Shipping Address */}
+            <div className="space-y-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">
+                {isEs ? "Dirección de envío" : "Shipping address"}
+              </p>
+              <fieldset disabled={isReadOnly} className="grid gap-3.5 sm:grid-cols-2 disabled:opacity-60">
+                <label className="flex flex-col gap-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Dirección línea 1" : "Address line 1"}
+                  </span>
+                  <input
+                    value={shippingAddress.line1}
+                    onChange={(event) => updateShippingAddress("line1", event.target.value)}
+                    placeholder="123 Main St"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Dirección línea 2" : "Address line 2"}
+                  </span>
+                  <input
+                    value={shippingAddress.line2}
+                    onChange={(event) => updateShippingAddress("line2", event.target.value)}
+                    placeholder={isEs ? "Apartamento, suite, etc." : "Apartment, suite, etc."}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Ciudad" : "City"}
+                  </span>
+                  <input
+                    value={shippingAddress.city}
+                    onChange={(event) => updateShippingAddress("city", event.target.value)}
+                    placeholder="New York"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Estado / Región" : "State / Region"}
+                  </span>
+                  <input
+                    value={shippingAddress.state}
+                    onChange={(event) => updateShippingAddress("state", event.target.value)}
+                    placeholder="NY"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Código postal" : "Postal code"}
+                  </span>
+                  <input
+                    value={shippingAddress.postalCode}
+                    onChange={(event) => updateShippingAddress("postalCode", event.target.value)}
+                    placeholder="10001"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "País" : "Country"}
+                  </span>
+                  <input
+                    value={shippingAddress.country}
+                    onChange={(event) => updateShippingAddress("country", event.target.value)}
+                    placeholder={isEs ? "Estados Unidos" : "United States"}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+              </fieldset>
+            </div>
+
+            {/* Billing Address */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">
+                  {isEs ? "Dirección de facturación" : "Billing address"}
+                </p>
+                {!isReadOnly ? (
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sameAsShipping}
+                      onChange={(event) => setSameAsShipping(event.target.checked)}
+                      className="h-4 w-4 accent-slate-900"
+                    />
+                    {isEs ? "Igual a la dirección de envío" : "Same as shipping address"}
+                  </label>
+                ) : null}
+              </div>
+
+              <fieldset disabled={isReadOnly || sameAsShipping} className="grid gap-3.5 sm:grid-cols-2 disabled:opacity-60">
+                <label className="flex flex-col gap-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Dirección línea 1" : "Address line 1"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.line1}
+                    onChange={(event) => updateBillingAddress("line1", event.target.value)}
+                    placeholder="123 Main St"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5 sm:col-span-2">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Dirección línea 2" : "Address line 2"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.line2}
+                    onChange={(event) => updateBillingAddress("line2", event.target.value)}
+                    placeholder={isEs ? "Apartamento, suite, etc." : "Apartment, suite, etc."}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Ciudad" : "City"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.city}
+                    onChange={(event) => updateBillingAddress("city", event.target.value)}
+                    placeholder="New York"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Estado / Región" : "State / Region"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.state}
+                    onChange={(event) => updateBillingAddress("state", event.target.value)}
+                    placeholder="NY"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Código postal" : "Postal code"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.postalCode}
+                    onChange={(event) => updateBillingAddress("postalCode", event.target.value)}
+                    placeholder="10001"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "País" : "Country"}
+                  </span>
+                  <input
+                    value={effectiveBillingAddress.country}
+                    onChange={(event) => updateBillingAddress("country", event.target.value)}
+                    placeholder={isEs ? "Estados Unidos" : "United States"}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50"
+                  />
+                </label>
+              </fieldset>
+            </div>
           </div>
+        </div>
+
+        {/* Line Items Card */}
+        <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="hidden rounded-t-xl border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:grid sm:grid-cols-12 sm:gap-3">
+            <div className="sm:col-span-6">{isEs ? "Producto" : "Product"}</div>
+            <div className="sm:col-span-3">{isEs ? "Precio unitario" : "Unit price"}</div>
+            <div className="sm:col-span-2">{isEs ? "Cantidad" : "Quantity"}</div>
+            <div className="text-center sm:col-span-1">{isEs ? "Acción" : "Action"}</div>
+          </div>
+
           <div className="space-y-3 p-5">
             {items.map((item, index) => {
               const query = item.query.trim().toLowerCase();
@@ -705,7 +1055,7 @@ export function QuoteForm({
                 : undefined;
               const selectedTier = resolvePriceTier(item, selectedProduct);
               return (
-                <div key={index} className="grid grid-cols-12 gap-3">
+                <div key={index} className="grid grid-cols-12 items-start gap-3">
                   <div
                     className="relative col-span-12 sm:col-span-6"
                     onBlur={(event) => {
@@ -714,6 +1064,9 @@ export function QuoteForm({
                       }
                     }}
                   >
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Producto" : "Product"}
+                    </span>
                     <div className="relative">
                       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
@@ -727,14 +1080,14 @@ export function QuoteForm({
                         aria-expanded={item.isSearchOpen}
                         aria-controls={`quote-products-${index}`}
                         placeholder={isEs ? "Buscar producto, SKU o código..." : "Search product, SKU, or barcode..."}
-                        className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-10 text-sm outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                        className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
                         required
                       />
                       {item.query && !isReadOnly ? (
                         <button
                           type="button"
                           onClick={() => updateItem(index, { ...newItem, quantity: item.quantity, isSearchOpen: true })}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                           aria-label={isEs ? "Limpiar producto" : "Clear product"}
                         >
                           <X className="h-4 w-4" />
@@ -781,70 +1134,165 @@ export function QuoteForm({
                       </div>
                     ) : null}
                   </div>
-                  {selectedProduct ? (
-                    <select
-                      aria-label={isEs ? "Seleccionar precio" : "Select price"}
-                      value={selectedTier}
-                      disabled={isReadOnly}
-                      onChange={(event) =>
-                        selectItemPriceTier(index, event.target.value as PriceTier, selectedProduct)
-                      }
-                      className="col-span-12 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500 sm:col-span-3"
-                    >
-                      <option value="P1">
-                        P1 · {currency} {Number(selectedProduct.price).toFixed(2)}
-                      </option>
-                      <option value="P2" disabled={typeof selectedProduct.price2 !== "number"}>
-                        {typeof selectedProduct.price2 === "number"
-                          ? `P2 · ${currency} ${selectedProduct.price2.toFixed(2)}`
-                          : isEs
-                            ? "P2 · No configurado"
-                            : "P2 · Not set"}
-                      </option>
-                      <option value="P3" disabled={typeof selectedProduct.price3 !== "number"}>
-                        {typeof selectedProduct.price3 === "number"
-                          ? `P3 · ${currency} ${selectedProduct.price3.toFixed(2)}`
-                          : isEs
-                            ? "P3 · No configurado"
-                            : "P3 · Not set"}
-                      </option>
-                      {selectedTier === "CUSTOM" ? (
-                        <option value="CUSTOM">
-                          {isEs ? "Actual" : "Current"} · {currency} {Number(item.price || 0).toFixed(2)}
+                  <div className="col-span-12 sm:col-span-3">
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Precio unitario" : "Unit price"}
+                    </span>
+                    {selectedProduct ? (
+                      <select
+                        aria-label={isEs ? "Seleccionar precio" : "Select price"}
+                        value={selectedTier}
+                        disabled={isReadOnly}
+                        onChange={(event) =>
+                          selectItemPriceTier(index, event.target.value as PriceTier, selectedProduct)
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                      >
+                        <option value="P1">
+                          P1 · {currency} {Number(selectedProduct.price).toFixed(2)}
                         </option>
-                      ) : null}
-                    </select>
-                  ) : (
-                    <select
-                      aria-label={isEs ? "Precio" : "Price"}
-                      value=""
-                      disabled
-                      className="col-span-12 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-500 sm:col-span-3"
+                        <option value="P2" disabled={typeof selectedProduct.price2 !== "number"}>
+                          {typeof selectedProduct.price2 === "number"
+                            ? `P2 · ${currency} ${selectedProduct.price2.toFixed(2)}`
+                            : isEs
+                              ? "P2 · No configurado"
+                              : "P2 · Not set"}
+                        </option>
+                        <option value="P3" disabled={typeof selectedProduct.price3 !== "number"}>
+                          {typeof selectedProduct.price3 === "number"
+                            ? `P3 · ${currency} ${selectedProduct.price3.toFixed(2)}`
+                            : isEs
+                              ? "P3 · No configurado"
+                              : "P3 · Not set"}
+                        </option>
+                        {selectedTier === "CUSTOM" ? (
+                          <option value="CUSTOM">
+                            {isEs ? "Actual" : "Current"} · {currency} {Number(item.price || 0).toFixed(2)}
+                          </option>
+                        ) : null}
+                      </select>
+                    ) : (
+                      <select
+                        aria-label={isEs ? "Precio" : "Price"}
+                        value=""
+                        disabled
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-500"
+                      >
+                        <option value="">
+                          {item.title
+                            ? `${currency} ${Number(item.price || 0).toFixed(2)}`
+                            : isEs
+                              ? "Selecciona producto..."
+                              : "Select product..."}
+                        </option>
+                      </select>
+                    )}
+                  </div>
+                  <div className="col-span-9 sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Cantidad" : "Quantity"}
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label={isEs ? "Cantidad" : "Quantity"}
+                      value={item.quantity}
+                      disabled={isReadOnly}
+                      onChange={(event) => updateItem(index, { quantity: event.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                      placeholder={isEs ? "Cant." : "Qty"}
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-1">
+                    <span className="mb-1 block text-xs font-medium text-transparent select-none sm:hidden">
+                      {isEs ? "Acción" : "Action"}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isReadOnly || items.length === 1}
+                      onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                      className="inline-flex w-full items-center justify-center rounded-xl border border-rose-200 py-3 text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      title={isEs ? "Eliminar artículo" : "Remove item"}
+                      aria-label={isEs ? "Eliminar artículo" : "Remove item"}
                     >
-                      <option value="">
-                        {item.title
-                          ? `${currency} ${Number(item.price || 0).toFixed(2)}`
-                          : isEs
-                            ? "Selecciona producto..."
-                            : "Select product..."}
-                      </option>
-                    </select>
-                  )}
-                  <input type="number" min="1" step="1" value={item.quantity} disabled={isReadOnly} onChange={(event) => updateItem(index, { quantity: event.target.value })} className="col-span-9 rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500 sm:col-span-2" placeholder={isEs ? "Cant." : "Qty"} />
-                  <button type="button" disabled={isReadOnly || items.length === 1} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="col-span-3 inline-flex items-center justify-center rounded-xl border border-rose-200 text-rose-700 disabled:opacity-50 sm:col-span-1" aria-label={isEs ? "Eliminar artículo" : "Remove item"}><Trash2 className="h-4 w-4" /></button>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })}
+
+            {!isReadOnly ? (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setItems((current) => [...current, { ...newItem }])}
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isEs ? "Agregar artículo" : "Add item"}
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-2"><span className="text-sm font-medium text-slate-700">{isEs ? "Impuesto" : "Tax"}</span><input type="number" min="0" step="0.01" value={tax} disabled={isReadOnly} onChange={(event) => setTax(event.target.value)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500" /></label>
-            <label className="flex flex-col gap-2"><span className="text-sm font-medium text-slate-700">{isEs ? "Envío" : "Shipping"}</span><input type="number" min="0" step="0.01" value={shipping} disabled={isReadOnly} onChange={(event) => setShipping(event.target.value)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500" /></label>
+        {/* Tax, Shipping & Quote Notes Card */}
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="grid gap-4 sm:grid-cols-12">
+            <label className="flex flex-col gap-2 sm:col-span-3">
+              <span className="text-sm font-medium text-slate-700">{isEs ? "Impuesto" : "Tax"}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={tax}
+                disabled={isReadOnly}
+                onChange={(event) => setTax(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </label>
+
+            <label className="flex flex-col gap-2 sm:col-span-3">
+              <span className="text-sm font-medium text-slate-700">{isEs ? "Envío" : "Shipping"}</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={shipping}
+                disabled={isReadOnly}
+                onChange={(event) => setShipping(event.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </label>
+
+            <label className="flex flex-col gap-2 sm:col-span-6">
+              <span className="text-sm font-medium text-slate-700">
+                {isEs ? "Notas de la cotización" : "Quote Notes"}
+              </span>
+              <input
+                type="text"
+                value={notes}
+                disabled={isReadOnly}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder={
+                  isEs
+                    ? "Condiciones, instrucciones especiales o comentarios..."
+                    : "Terms, special instructions, or comments..."
+                }
+                className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+              />
+            </label>
           </div>
-          <label className="mt-4 flex flex-col gap-2"><span className="text-sm font-medium text-slate-700">{isEs ? "Notas" : "Notes"}</span><textarea value={notes} disabled={isReadOnly} onChange={(event) => setNotes(event.target.value)} rows={3} className="rounded-xl border border-slate-200 px-4 py-3 text-sm disabled:bg-slate-50 disabled:text-slate-500" /></label>
-          <p className="mt-5 text-right text-lg font-semibold text-slate-950">{currency} {total.toFixed(2)}</p>
+        </div>
+
+        {/* Totals Summary Card */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700 shadow-sm">
+          <p>{isEs ? "Subtotal: " : "Subtotal: "}{currency} {subtotal.toFixed(2)}</p>
+          <p>{isEs ? "Impuesto: " : "Tax: "}{currency} {taxAmount.toFixed(2)}</p>
+          <p>{isEs ? "Envío: " : "Shipping: "}{currency} {shippingAmount.toFixed(2)}</p>
+          <p className="mt-1 font-semibold text-slate-900">{isEs ? "Total: " : "Total: "}{currency} {total.toFixed(2)}</p>
         </div>
 
         {!isReadOnly ? (
@@ -877,10 +1325,20 @@ export function QuoteForm({
           </label>
         ) : null}
 
-        <div className="flex justify-end gap-3">
-          <button type="button" onClick={() => router.back()} className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700">{isReadOnly ? (isEs ? "Volver" : "Back") : (isEs ? "Cancelar" : "Cancel")}</button>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            {isReadOnly ? (isEs ? "Volver" : "Back") : (isEs ? "Cancelar" : "Cancel")}
+          </button>
           {!isReadOnly ? (
-            <button type="submit" disabled={isSaving || !storeId} className="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={isSaving || !storeId}
+              className="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+            >
               {isSaving
                 ? sendEmailNow
                   ? isEditing

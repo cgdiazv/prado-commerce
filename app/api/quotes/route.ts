@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCashierFromRequest, getCurrentUserFromRequest } from "@/lib/session";
+import { parseOrderDateInput } from "@/lib/order-attribution";
 
 function amount(value: unknown, fallback = 0) {
   const parsed =
@@ -103,6 +104,10 @@ export async function POST(request: Request) {
     });
     if (!store) return NextResponse.json({ error: "Store not found" }, { status: 404 });
 
+    const shippingAddress = body?.shippingAddress ?? null;
+    const billingAddress = body?.billingAddress ?? null;
+    const parsedQuoteDate = parseOrderDateInput(body?.quoteDate ?? body?.createdAt);
+
     let customer = await prisma.customer.findFirst({
       where: { storeId, email: customerEmail },
       select: { id: true },
@@ -118,8 +123,18 @@ export async function POST(request: Request) {
               : customerEmail === "walkin@pos.local"
                 ? "Walk-in Customer"
                 : null,
+          ...(shippingAddress ? { shippingAddress } : {}),
+          ...(billingAddress ? { billingAddress } : {}),
         },
         select: { id: true },
+      });
+    } else if (shippingAddress || billingAddress) {
+      await prisma.customer.update({
+        where: { id: customer.id },
+        data: {
+          ...(shippingAddress ? { shippingAddress } : {}),
+          ...(billingAddress ? { billingAddress } : {}),
+        },
       });
     }
 
@@ -178,6 +193,7 @@ export async function POST(request: Request) {
         currency: String(body?.currency ?? "USD").toUpperCase().slice(0, 3),
         notes: String(body?.notes ?? "").trim() || null,
         validUntil,
+        ...(parsedQuoteDate ? { createdAt: parsedQuoteDate } : {}),
         items: { create: items },
       },
       select: { id: true, quoteNumber: true },

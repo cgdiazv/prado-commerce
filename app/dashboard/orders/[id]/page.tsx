@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
+import { getOrderAttribution, getOrderNotes } from "@/lib/order-attribution";
 import OrderDetailClient from "./order-detail-client";
 
 type OrderPageProps = {
@@ -96,6 +97,11 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
     );
   }
 
+  const [orderAttribution, notes] = await Promise.all([
+    getOrderAttribution(order.id),
+    getOrderNotes(order.id),
+  ]);
+
   const serializedOrder = JSON.parse(
     JSON.stringify({
       id: order.id,
@@ -106,6 +112,8 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
       paymentStatus: order.paymentStatus,
       fulfillmentStatus: order.fulfillmentStatus,
       paymentProvider: (order as any).paymentProvider ?? "manual",
+      orderAttribution,
+      notes,
       stripeSessionId: (order as any).stripeSessionId ?? null,
       stripePaymentId: (order as any).stripePaymentId ?? null,
       gatewayTransactionId: (order as any).gatewayTransactionId ?? null,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentCashierFromRequest, getCurrentUserFromRequest } from "@/lib/session";
+import { parseOrderDateInput } from "@/lib/order-attribution";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -66,7 +67,10 @@ export async function PATCH(request: Request, context: Context) {
       body?.currency !== undefined ||
       body?.tax !== undefined ||
       body?.shipping !== undefined ||
+      body?.quoteDate !== undefined ||
       body?.validUntil !== undefined ||
+      body?.shippingAddress !== undefined ||
+      body?.billingAddress !== undefined ||
       body?.notes !== undefined;
 
     if (!hasFullEditFields) {
@@ -172,6 +176,21 @@ export async function PATCH(request: Request, context: Context) {
         ? String(body.notes ?? "").trim() || null
         : owned.notes;
 
+    const shippingAddress = body?.shippingAddress ?? null;
+    const billingAddress = body?.billingAddress ?? null;
+    if (customerId && (shippingAddress || billingAddress)) {
+      await prisma.customer.update({
+        where: { id: customerId },
+        data: {
+          ...(shippingAddress ? { shippingAddress } : {}),
+          ...(billingAddress ? { billingAddress } : {}),
+        },
+      });
+    }
+
+    const parsedQuoteDate =
+      body?.quoteDate !== undefined ? parseOrderDateInput(body.quoteDate) : null;
+
     const quote = await prisma.quote.update({
       where: { id },
       data: {
@@ -185,6 +204,7 @@ export async function PATCH(request: Request, context: Context) {
         currency,
         notes,
         validUntil,
+        ...(parsedQuoteDate ? { createdAt: parsedQuoteDate } : {}),
         ...(nextItems
           ? {
               items: {

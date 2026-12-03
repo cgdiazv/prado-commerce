@@ -111,6 +111,8 @@ type Order = {
   paymentStatus: "UNPAID" | "PAID" | "REFUNDED" | "FAILED";
   fulfillmentStatus: "UNFULFILLED" | "SHIPPED";
   paymentProvider?: string | null;
+  orderAttribution?: string | null;
+  notes?: string | null;
   stripeSessionId?: string | null;
   stripePaymentId?: string | null;
   gatewayTransactionId?: string | null;
@@ -811,6 +813,13 @@ export default function OrderDetailClient({ initialOrder }: OrderDetailClientPro
               {isEs
                 ? `Realizado el ${new Date(order.createdAt).toLocaleString("es-ES")} en ${order.store.name}`
                 : `Placed on ${new Date(order.createdAt).toLocaleString("en-US")} at ${order.store.name}`}
+              {order.orderAttribution ? (
+                <span>
+                  {" · "}
+                  {isEs ? "Atribución: " : "Attribution: "}
+                  <span className="font-medium text-slate-700">{order.orderAttribution}</span>
+                </span>
+              ) : null}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
@@ -1146,6 +1155,15 @@ export default function OrderDetailClient({ initialOrder }: OrderDetailClientPro
               )}
             </div>
           </article>
+
+          {order.notes ? (
+            <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
+                {isEs ? "Notas del pedido" : "Order Notes"}
+              </h2>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{order.notes}</p>
+            </article>
+          ) : null}
 
           {/* Shipping and Billing addresses */}
           <div className="grid gap-6 md:grid-cols-2">

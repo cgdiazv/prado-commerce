@@ -3,6 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserFromRequest, getCurrentCashierFromRequest } from "@/lib/session";
 import { syncPaidOrderToShipStation } from "@/lib/shipstation";
 import { calculateTax } from "@/lib/tax";
+import {
+  getOrderAttributionMap,
+  parseOrderDateInput,
+  setOrderAttribution,
+  setOrderNotes,
+} from "@/lib/order-attribution";
 
 function parseAmount(value: unknown): number {
   const numericValue =
@@ -123,7 +129,7 @@ function serializeOrder(order: {
   total: { toString(): string };
   currency: string;
   createdAt: Date;
-}) {
+}, orderAttribution?: string | null) {
   const itemsCount = Array.isArray(order.items)
     ? order.items.reduce((sum, item) => sum + item.quantity, 0)
     : 0;
@@ -140,7 +146,7 @@ function serializeOrder(order: {
     : [];
   const shippingNum = Number(order.shipping.toString());
   const isPos = order.paymentProvider === "pos";
-  const channel = isPos ? "POS" : "Online Store";
+  const channel = orderAttribution?.trim() || (isPos ? "POS" : "Online Store");
   const deliveryMethod = isPos
     ? "In-Store Pickup"
     : shippingNum <= 0
@@ -256,7 +262,10 @@ export async function GET(request: Request) {
         },
       });
 
-      return NextResponse.json(orders.map(serializeOrder));
+      const attributionMap = await getOrderAttributionMap(orders.map((o) => o.id));
+      return NextResponse.json(
+        orders.map((order) => serializeOrder(order, attributionMap.get(order.id))),
+      );
     }
 
     const ownedStore = await prisma.store.findFirst({
@@ -310,7 +319,10 @@ export async function GET(request: Request) {
       },
     });
 
-    return NextResponse.json(orders.map((order) => serializeOrder(order)));
+    const attributionMap = await getOrderAttributionMap(orders.map((o) => o.id));
+    return NextResponse.json(
+      orders.map((order) => serializeOrder(order, attributionMap.get(order.id))),
+    );
   } catch (error) {
     console.error("[ORDERS_GET_ERROR]", error);
     return NextResponse.json({ error: "Failed to fetch orders" }, { status: 500 });
@@ -342,6 +354,15 @@ export async function POST(request: Request) {
     const paymentStatus = String(body?.paymentStatus || "UNPAID").trim().toUpperCase();
     const shippingAddress = body?.shippingAddress ?? null;
     const billingAddress = body?.billingAddress ?? null;
+    const parsedOrderDate = parseOrderDateInput(body?.orderDate ?? body?.createdAt);
+    const orderAttribution =
+      typeof body?.orderAttribution === "string" && body.orderAttribution.trim()
+        ? body.orderAttribution.trim().slice(0, 120)
+        : null;
+    const notes =
+      typeof body?.notes === "string" && body.notes.trim()
+        ? body.notes.trim()
+        : null;
 
     if (!storeId || !customerEmail) {
       return NextResponse.json({ error: "storeId and customerEmail are required" }, { status: 400 });
@@ -484,6 +505,7 @@ export async function POST(request: Request) {
           currency: currency.length === 3 ? currency : "USD",
           shippingAddress: shippingAddress ?? undefined,
           billingAddress: billingAddress ?? undefined,
+          ...(parsedOrderDate ? { createdAt: parsedOrderDate } : {}),
           ...(parsedItems.length
             ? {
                 items: {
@@ -550,13 +572,20 @@ export async function POST(request: Request) {
       return order;
     });
 
+    if (orderAttribution) {
+      await setOrderAttribution(createdOrder.id, orderAttribution);
+    }
+    if (notes) {
+      await setOrderNotes(createdOrder.id, notes);
+    }
+
     if (createdOrder.paymentStatus === "PAID") {
       after(() => syncPaidOrderToShipStation(createdOrder.id).catch((error) => {
         console.error("[SHIPSTATION_ORDER_SYNC_ERROR]", error);
       }));
     }
 
-    return NextResponse.json(serializeOrder(createdOrder), { status: 201 });
+    return NextResponse.json(serializeOrder(createdOrder, orderAttribution), { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "Invalid amount") {
       return NextResponse.json(

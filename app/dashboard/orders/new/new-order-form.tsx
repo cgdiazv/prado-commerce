@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
-import { CURRENCIES } from "../../stores/store-form-controls";
+import { ORDER_ATTRIBUTION_OPTIONS } from "@/lib/order-attribution-options";
 
 type Store = {
   id: string;
@@ -22,13 +22,81 @@ type OrderItemForm = {
   activeResultIndex: number;
 };
 
+type AddressRecord = {
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+};
+
+type AddressForm = {
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+};
+
 type CustomerLookupResult = {
   id: string;
   email: string;
   firstName: string | null;
   lastName: string | null;
   phone: string | null;
+  shippingAddress?: AddressRecord | null;
+  billingAddress?: AddressRecord | null;
 };
+
+const emptyAddress: AddressForm = {
+  line1: "",
+  line2: "",
+  city: "",
+  state: "",
+  postalCode: "",
+  country: "",
+};
+
+function parseAddressForm(address: AddressRecord | null | undefined): AddressForm {
+  if (!address || typeof address !== "object") {
+    return { ...emptyAddress };
+  }
+  return {
+    line1: address.line1 ?? "",
+    line2: address.line2 ?? "",
+    city: address.city ?? "",
+    state: address.state ?? "",
+    postalCode: address.postalCode ?? "",
+    country: address.country ?? "",
+  };
+}
+
+function hasAddressValues(address: AddressForm): boolean {
+  return Boolean(
+    address.line1.trim() ||
+      address.line2.trim() ||
+      address.city.trim() ||
+      address.state.trim() ||
+      address.postalCode.trim() ||
+      address.country.trim(),
+  );
+}
+
+function serializeAddressPayload(address: AddressForm): AddressRecord | null {
+  if (!hasAddressValues(address)) {
+    return null;
+  }
+  return {
+    line1: address.line1.trim() || null,
+    line2: address.line2.trim() || null,
+    city: address.city.trim() || null,
+    state: address.state.trim() || null,
+    postalCode: address.postalCode.trim() || null,
+    country: address.country.trim() || null,
+  };
+}
 
 type ProductLookupResult = {
   id: string;
@@ -56,6 +124,7 @@ type ProductOption = {
 type NewOrderFormProps = {
   stores: Store[];
   selectedStoreId: string | null;
+  nextOrderNumber?: number | null;
   setupError?: string | null;
 };
 
@@ -73,7 +142,20 @@ function toMoney(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
 
-export function NewOrderForm({ stores, selectedStoreId, setupError = null }: NewOrderFormProps) {
+function getTodayDateInputValue(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function NewOrderForm({
+  stores,
+  selectedStoreId,
+  nextOrderNumber = null,
+  setupError = null,
+}: NewOrderFormProps) {
   const router = useRouter();
   const { language } = useLanguage();
   const isEs = language === "es";
@@ -89,8 +171,15 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
   const [customerLookupError, setCustomerLookupError] = useState<string | null>(null);
   const [status, setStatus] = useState<"PENDING" | "PROCESSING" | "COMPLETED" | "CANCELLED">("PENDING");
   const [paymentStatus, setPaymentStatus] = useState<"UNPAID" | "PAID" | "REFUNDED" | "FAILED">("UNPAID");
+  const [orderDate, setOrderDate] = useState<string>(() => getTodayDateInputValue());
+  const [orderAttribution, setOrderAttribution] = useState<string>("Direct");
+  const [customAttribution, setCustomAttribution] = useState<string>("");
+  const [shippingAddress, setShippingAddress] = useState<AddressForm>({ ...emptyAddress });
+  const [billingAddress, setBillingAddress] = useState<AddressForm>({ ...emptyAddress });
+  const [sameAsShipping, setSameAsShipping] = useState(false);
   const [tax, setTax] = useState("0.00");
   const [shipping, setShipping] = useState("0.00");
+  const [orderNotes, setOrderNotes] = useState("");
   const [currency, setCurrency] = useState(stores[0]?.currency ?? "USD");
   const [items, setItems] = useState<OrderItemForm[]>([{ ...emptyItem }]);
   const [products, setProducts] = useState<ProductOption[]>([]);
@@ -310,6 +399,9 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
     setSelectedCustomer(customer);
     setCustomerEmail(customer.email);
     setCustomerQuery(fullName || customer.email);
+    setShippingAddress(parseAddressForm(customer.shippingAddress));
+    setBillingAddress(parseAddressForm(customer.billingAddress));
+    setSameAsShipping(false);
     setIsCustomerListOpen(false);
     setActiveCustomerIndex(-1);
     setCustomerLookupError(null);
@@ -319,8 +411,21 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
     setSelectedCustomer(null);
     setCustomerEmail("");
     setCustomerQuery("");
+    setShippingAddress({ ...emptyAddress });
+    setBillingAddress({ ...emptyAddress });
+    setSameAsShipping(false);
     setIsCustomerListOpen(true);
     setActiveCustomerIndex(-1);
+  }
+
+  const effectiveBillingAddress = sameAsShipping ? shippingAddress : billingAddress;
+
+  function updateShippingAddress(field: keyof AddressForm, value: string) {
+    setShippingAddress((current) => ({ ...current, [field]: value }));
+  }
+
+  function updateBillingAddress(field: keyof AddressForm, value: string) {
+    setBillingAddress((current) => ({ ...current, [field]: value }));
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -358,6 +463,14 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
         );
       }
 
+      const resolvedAttribution =
+        orderAttribution === "Other"
+          ? customAttribution.trim() || "Other"
+          : orderAttribution;
+
+      const shippingPayload = serializeAddressPayload(shippingAddress);
+      const billingPayload = serializeAddressPayload(effectiveBillingAddress);
+
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: {
@@ -368,6 +481,11 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
           customerEmail,
           status,
           paymentStatus,
+          orderDate: orderDate || undefined,
+          orderAttribution: resolvedAttribution || undefined,
+          notes: orderNotes.trim() || undefined,
+          shippingAddress: shippingPayload,
+          billingAddress: billingPayload,
           tax,
           shipping,
           currency,
@@ -403,10 +521,15 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
         </div>
       ) : null}
         <div className="flex items-center justify-between gap-4">
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-2xl font-semibold text-slate-950">
               {isEs ? "Crear pedido manual" : "Create manual order"}
             </h2>
+            {typeof nextOrderNumber === "number" ? (
+              <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-sm font-semibold text-slate-700">
+                #{nextOrderNumber}
+              </span>
+            ) : null}
           </div>
           <button
             type="button"
@@ -420,9 +543,6 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Order Details Card */}
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
-              {isEs ? "Configuración del pedido" : "Order configuration"}
-            </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-slate-700">{isEs ? "Tienda" : "Store"}</span>
@@ -434,6 +554,9 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                     setSelectedCustomer(null);
                     setCustomerEmail("");
                     setCustomerQuery("");
+                    setShippingAddress({ ...emptyAddress });
+                    setBillingAddress({ ...emptyAddress });
+                    setSameAsShipping(false);
                     setCustomers([]);
                     setIsCustomerListOpen(false);
                     setActiveCustomerIndex(-1);
@@ -452,6 +575,16 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                     </option>
                   ))}
                 </select>
+              </label>
+
+              <label className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-slate-700">{isEs ? "Fecha" : "Date"}</span>
+                <input
+                  type="date"
+                  value={orderDate}
+                  onChange={(event) => setOrderDate(event.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
+                />
               </label>
 
               <div
@@ -592,6 +725,38 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                 ) : null}
               </div>
 
+              <div className="flex flex-col gap-2">
+                <label className="flex flex-col gap-2">
+                  <span className="text-sm font-medium text-slate-700">
+                    {isEs ? "Atribución del pedido" : "Order Attribution"}
+                  </span>
+                  <select
+                    value={orderAttribution}
+                    onChange={(event) => setOrderAttribution(event.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
+                  >
+                    {ORDER_ATTRIBUTION_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {isEs ? option.labelEs : option.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {orderAttribution === "Other" ? (
+                  <input
+                    type="text"
+                    value={customAttribution}
+                    onChange={(event) => setCustomAttribution(event.target.value)}
+                    placeholder={
+                      isEs
+                        ? "Especificar fuente (ej. Feria, Recomendación...)"
+                        : "Specify source (e.g., Trade Show, Partner...)"
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                  />
+                ) : null}
+              </div>
+
               <label className="flex flex-col gap-2">
                 <span className="text-sm font-medium text-slate-700">{isEs ? "Estado del pedido" : "Order status"}</span>
                 <select
@@ -622,24 +787,204 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
             </div>
           </div>
 
+          {/* Customer Addresses Card */}
+          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            {selectedCustomer &&
+            !hasAddressValues(parseAddressForm(selectedCustomer.shippingAddress)) &&
+            !hasAddressValues(parseAddressForm(selectedCustomer.billingAddress)) ? (
+              <p className="text-xs text-slate-500">
+                {isEs
+                  ? "Sin direcciones en el perfil — agrégalas aquí para guardarlas en el cliente y en el pedido."
+                  : "No addresses on customer profile — add them here to save to the customer profile and order."}
+              </p>
+            ) : null}
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Shipping Address */}
+              <div className="space-y-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">
+                  {isEs ? "Dirección de envío" : "Shipping address"}
+                </p>
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5 sm:col-span-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Dirección línea 1" : "Address line 1"}
+                    </span>
+                    <input
+                      value={shippingAddress.line1}
+                      onChange={(event) => updateShippingAddress("line1", event.target.value)}
+                      placeholder="123 Main St"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5 sm:col-span-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Dirección línea 2" : "Address line 2"}
+                    </span>
+                    <input
+                      value={shippingAddress.line2}
+                      onChange={(event) => updateShippingAddress("line2", event.target.value)}
+                      placeholder={isEs ? "Apartamento, suite, etc." : "Apartment, suite, etc."}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Ciudad" : "City"}
+                    </span>
+                    <input
+                      value={shippingAddress.city}
+                      onChange={(event) => updateShippingAddress("city", event.target.value)}
+                      placeholder="New York"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Estado / Región" : "State / Region"}
+                    </span>
+                    <input
+                      value={shippingAddress.state}
+                      onChange={(event) => updateShippingAddress("state", event.target.value)}
+                      placeholder="NY"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Código postal" : "Postal code"}
+                    </span>
+                    <input
+                      value={shippingAddress.postalCode}
+                      onChange={(event) => updateShippingAddress("postalCode", event.target.value)}
+                      placeholder="10001"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "País" : "Country"}
+                    </span>
+                    <input
+                      value={shippingAddress.country}
+                      onChange={(event) => updateShippingAddress("country", event.target.value)}
+                      placeholder={isEs ? "Estados Unidos" : "United States"}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Billing Address */}
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">
+                    {isEs ? "Dirección de facturación" : "Billing address"}
+                  </p>
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sameAsShipping}
+                      onChange={(event) => setSameAsShipping(event.target.checked)}
+                      className="h-4 w-4 accent-slate-900"
+                    />
+                    {isEs ? "Igual a la dirección de envío" : "Same as shipping address"}
+                  </label>
+                </div>
+
+                <fieldset disabled={sameAsShipping} className="grid gap-3.5 sm:grid-cols-2 disabled:opacity-60">
+                  <label className="flex flex-col gap-1.5 sm:col-span-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Dirección línea 1" : "Address line 1"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.line1}
+                      onChange={(event) => updateBillingAddress("line1", event.target.value)}
+                      placeholder="123 Main St"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5 sm:col-span-2">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Dirección línea 2" : "Address line 2"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.line2}
+                      onChange={(event) => updateBillingAddress("line2", event.target.value)}
+                      placeholder={isEs ? "Apartamento, suite, etc." : "Apartment, suite, etc."}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Ciudad" : "City"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.city}
+                      onChange={(event) => updateBillingAddress("city", event.target.value)}
+                      placeholder="New York"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Estado / Región" : "State / Region"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.state}
+                      onChange={(event) => updateBillingAddress("state", event.target.value)}
+                      placeholder="NY"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "Código postal" : "Postal code"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.postalCode}
+                      onChange={(event) => updateBillingAddress("postalCode", event.target.value)}
+                      placeholder="10001"
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-slate-700">
+                      {isEs ? "País" : "Country"}
+                    </span>
+                    <input
+                      value={effectiveBillingAddress.country}
+                      onChange={(event) => updateBillingAddress("country", event.target.value)}
+                      placeholder={isEs ? "Estados Unidos" : "United States"}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                    />
+                  </label>
+                </fieldset>
+              </div>
+            </div>
+          </div>
+
           <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 bg-white">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
-                {isEs ? "Artículos del pedido" : "Line items"}
-              </h2>
-              <button
-                type="button"
-                onClick={addItem}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                <Plus className="h-4 w-4" />
-                {isEs ? "Agregar artículo" : "Add item"}
-              </button>
+            <div className="hidden rounded-t-xl border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:grid sm:grid-cols-12 sm:gap-3">
+              <div className="sm:col-span-6">{isEs ? "Producto" : "Product"}</div>
+              <div className="sm:col-span-3">{isEs ? "Precio unitario" : "Unit price"}</div>
+              <div className="sm:col-span-2">{isEs ? "Cantidad" : "Quantity"}</div>
+              <div className="text-center sm:col-span-1">{isEs ? "Acción" : "Action"}</div>
             </div>
 
             <div className="space-y-3 p-5">
               {items.map((item, index) => (
-                <div key={index} className="grid grid-cols-12 gap-3">
+                <div key={index} className="grid grid-cols-12 items-start gap-3">
                   <div
                     className="relative col-span-12 sm:col-span-6"
                     onBlur={(event) => {
@@ -648,6 +993,9 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                       }
                     }}
                   >
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Producto" : "Product"}
+                    </span>
                     <div className="relative">
                       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
@@ -792,46 +1140,71 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                       <p className="mt-1 text-xs text-rose-600">{productLookupError}</p>
                     ) : null}
                   </div>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={item.price}
-                    onChange={(event) => updateItem(index, { price: event.target.value })}
-                    placeholder={isEs ? "Precio" : "Price"}
-                    className="col-span-12 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 sm:col-span-3"
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={item.quantity}
-                    onChange={(event) => updateItem(index, { quantity: event.target.value })}
-                    placeholder={isEs ? "Cant." : "Qty"}
-                    className="col-span-9 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400 sm:col-span-2"
-                  />
-                  <button
-                    type="button"
-                    disabled={items.length === 1}
-                    onClick={() => removeItem(index)}
-                    className="col-span-3 inline-flex items-center justify-center rounded-xl border border-rose-200 py-3 text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-1"
-                    title={isEs ? "Eliminar artículo" : "Remove item"}
-                    aria-label={isEs ? "Eliminar artículo" : "Remove line item"}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="col-span-12 sm:col-span-3">
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Precio unitario" : "Unit price"}
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      aria-label={isEs ? "Precio unitario" : "Unit price"}
+                      value={item.price}
+                      onChange={(event) => updateItem(index, { price: event.target.value })}
+                      placeholder={isEs ? "Precio" : "Price"}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
+                    />
+                  </div>
+                  <div className="col-span-9 sm:col-span-2">
+                    <span className="mb-1 block text-xs font-medium text-slate-600 sm:hidden">
+                      {isEs ? "Cantidad" : "Quantity"}
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label={isEs ? "Cantidad" : "Quantity"}
+                      value={item.quantity}
+                      onChange={(event) => updateItem(index, { quantity: event.target.value })}
+                      placeholder={isEs ? "Cant." : "Qty"}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-slate-400"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-1">
+                    <span className="mb-1 block text-xs font-medium text-transparent select-none sm:hidden">
+                      {isEs ? "Acción" : "Action"}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={items.length === 1}
+                      onClick={() => removeItem(index)}
+                      className="inline-flex w-full items-center justify-center rounded-xl border border-rose-200 py-3 text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      title={isEs ? "Eliminar artículo" : "Remove item"}
+                      aria-label={isEs ? "Eliminar artículo" : "Remove line item"}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={addItem}
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isEs ? "Agregar artículo" : "Add item"}
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Financial Adjustments Card */}
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h3 className="text-sm font-semibold uppercase tracking-[0.16em] text-slate-500">
-              {isEs ? "Ajustes financieros" : "Financial adjustments"}
-            </h3>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="flex flex-col gap-2">
+            <div className="grid gap-4 sm:grid-cols-12">
+              <label className="flex flex-col gap-2 sm:col-span-3">
                 <span className="text-sm font-medium text-slate-700">{isEs ? "Impuesto" : "Tax"}</span>
                 <input
                   type="number"
@@ -843,7 +1216,7 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                 />
               </label>
 
-              <label className="flex flex-col gap-2">
+              <label className="flex flex-col gap-2 sm:col-span-3">
                 <span className="text-sm font-medium text-slate-700">{isEs ? "Envío" : "Shipping"}</span>
                 <input
                   type="number"
@@ -855,20 +1228,21 @@ export function NewOrderForm({ stores, selectedStoreId, setupError = null }: New
                 />
               </label>
 
-              <label className="flex flex-col gap-2">
-                <span className="text-sm font-medium text-slate-700">{isEs ? "Moneda" : "Currency"}</span>
-                <select
-                  value={currency}
-                  onChange={(event) => setCurrency(event.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm uppercase outline-none transition focus:border-slate-400"
-                  required
-                >
-                  {CURRENCIES.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+              <label className="flex flex-col gap-2 sm:col-span-6">
+                <span className="text-sm font-medium text-slate-700">
+                  {isEs ? "Notas del pedido" : "Order Notes"}
+                </span>
+                <input
+                  type="text"
+                  value={orderNotes}
+                  onChange={(event) => setOrderNotes(event.target.value)}
+                  placeholder={
+                    isEs
+                      ? "Instrucciones especiales, notas internas o comentarios..."
+                      : "Special instructions, internal notes, or comments..."
+                  }
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-slate-400"
+                />
               </label>
             </div>
           </div>

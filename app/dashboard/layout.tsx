@@ -332,7 +332,6 @@ export default function DashboardLayout({
       children: [
         { href: "/dashboard/orders", label: t.dashboard.allOrders },
         { href: "/dashboard/orders/quotes", label: t.dashboard.quotes },
-        { href: "/dashboard/orders/new", label: t.dashboard.newOrder },
         { href: "/dashboard/orders/pos", label: t.dashboard.pointOfSale },
         { href: "/dashboard/orders/consignments", label: t.dashboard.consignments },
         { href: "/dashboard/orders/abandoned-carts", label: t.dashboard.abandonedCarts },
@@ -680,19 +679,17 @@ export default function DashboardLayout({
 
                       const childActive =
                         item.href === "/dashboard/orders"
-                          ? child.href === "/dashboard/orders/new"
-                            ? pathname === "/dashboard/orders/new"
-                            : child.href === "/dashboard/orders/pos"
-                              ? pathname.startsWith("/dashboard/orders/pos")
-                              : child.href === "/dashboard/orders/quotes"
-                                ? pathname.startsWith("/dashboard/orders/quotes")
-                                : child.href === "/dashboard/orders/consignments"
-                                  ? pathname.startsWith("/dashboard/orders/consignments") || pathname.startsWith("/dashboard/consignments")
-                                  : child.href === "/dashboard/orders/abandoned-carts"
-                                    ? pathname.startsWith("/dashboard/orders/abandoned-carts")
-                                    : child.href === "/dashboard/orders/refunds"
-                                      ? pathname.startsWith("/dashboard/orders/refunds")
-                                      : child.href === "/dashboard/orders" && pathname === "/dashboard/orders"
+                          ? child.href === "/dashboard/orders/pos"
+                            ? pathname.startsWith("/dashboard/orders/pos")
+                            : child.href === "/dashboard/orders/quotes"
+                              ? pathname.startsWith("/dashboard/orders/quotes")
+                              : child.href === "/dashboard/orders/consignments"
+                                ? pathname.startsWith("/dashboard/orders/consignments") || pathname.startsWith("/dashboard/consignments")
+                                : child.href === "/dashboard/orders/abandoned-carts"
+                                  ? pathname.startsWith("/dashboard/orders/abandoned-carts")
+                                  : child.href === "/dashboard/orders/refunds"
+                                    ? pathname.startsWith("/dashboard/orders/refunds")
+                                    : child.href === "/dashboard/orders" && (pathname === "/dashboard/orders" || pathname === "/dashboard/orders/new")
                           : item.href === "/dashboard/products"
                             ? child.href === "/dashboard/products/new"
                               ? pathname === "/dashboard/products/new"
@@ -1134,7 +1131,7 @@ export default function DashboardLayout({
           </aside>
         )}
 
-        <main className={`min-w-0 flex-1 bg-[#f8fafc] px-3 py-3 sm:px-4 sm:py-4 lg:px-5 lg:py-4 print:bg-white print:p-0 ${currentUser?.isCashier ? "!px-3 !py-3 sm:!px-4" : ""}`}>
+        <main className={`min-w-0 flex-1 bg-[#f8fafc] px-3 pt-3 sm:px-4 sm:pt-4 lg:px-5 lg:pt-4 print:bg-white print:p-0 ${currentUser?.isCashier ? "!px-3 !py-3 sm:!px-4" : pathname.startsWith("/dashboard/orders/pos") ? "pb-3 sm:pb-4 lg:pb-4" : "pb-24"}`}>
           <div className="flex min-w-0 w-full flex-col">
             {currentUser?.isTrial && currentUser?.trialStartsAt && (
               <Suspense fallback={null}>

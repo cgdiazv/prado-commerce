@@ -419,6 +419,8 @@ model Order {
   shipping        Decimal       @default(0.00) @db.Decimal(10, 2)
   currency        String        @default("USD")
   paymentProvider String?       @default("manual")
+  orderAttribution String?
+  notes           String?       @db.Text
   gatewayTransactionId String?
 
   stripeSessionId String?       @unique
